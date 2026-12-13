@@ -97,7 +97,7 @@ const defaultVehicle: Vehicle = {
   year: 2026,
   trim: "REEV",
   color: "Eclipse Black",
-  purchaseDate: "2026-01-20",
+  purchaseDate: "2026-02-18",
   purchasePrice: 0,
   odometerStart: 0,
   currentOdometer: 0,

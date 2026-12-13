@@ -14,7 +14,7 @@ export async function GET() {
           year: 2026,
           trim: "REEV",
           color: "Eclipse Black",
-          purchaseDate: new Date("2026-01-20"),
+          purchaseDate: new Date("2026-02-18T12:00:00Z"),
           odometerStart: 0,
           currentOdometer: 0,
         },
