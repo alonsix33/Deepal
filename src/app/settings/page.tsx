@@ -269,16 +269,6 @@ export default function SettingsPage() {
       </section>
 
       <section className="section">
-        <SectionTitle>Servicio</SectionTitle>
-        <Setting
-          label="Margen del servicio" suffix="km antes o después" decimals={0}
-          value={settings.serviceToleranceKm ?? 500}
-          onCommit={(v) => saveLocal({ serviceToleranceKm: Math.min(5000, v) })}
-          hint="Según tu libreta: ±500 km. El de 5,000 km vale entre 4,500 y 5,500"
-        />
-      </section>
-
-      <section className="section">
         <SectionTitle>Carga en casa</SectionTitle>
         <Setting
           label="Tarifa de electricidad" suffix="S/ por kWh" decimals={4}

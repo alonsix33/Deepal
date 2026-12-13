@@ -1,6 +1,6 @@
 // Sube la versión al cambiar este archivo o los recursos precargados:
 // al activarse, borra las cachés de versiones anteriores.
-const CACHE_NAME = "electra-v2";
+const CACHE_NAME = "electra-v4";
 const OFFLINE_URL = "/offline.html";
 
 const PRECACHE_ASSETS = [
@@ -11,11 +11,31 @@ const PRECACHE_ASSETS = [
   "/apple-touch-icon.png",
 ];
 
+// Pantallas de la app: se guardan al instalar para que abran sin señal aunque nunca se hayan visitado.
+const APP_ROUTES = [
+  "/", "/charges", "/maintenance", "/analytics", "/settings", "/vehicle",
+  "/charges/new", "/fuel/new", "/maintenance/new",
+];
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
       await cache.addAll(PRECACHE_ASSETS);
+      // Una a una: si alguna falla, las demás igual quedan guardadas.
+      await Promise.all(
+        APP_ROUTES.map((url) =>
+          fetch(url, { credentials: "same-origin" })
+            .then(async (r) => {
+              if (!r.ok) return;
+              await cache.put(url, r.clone());
+              // También el código y los estilos que esa pantalla necesita para funcionar.
+              const assets = [...new Set((await r.text()).match(/\/_next\/static\/[^"'\\ )]+\.(?:js|css)/g) || [])];
+              await Promise.all(assets.map((a) => cache.add(a).catch(() => undefined)));
+            })
+            .catch(() => undefined)
+        )
+      );
       await self.skipWaiting();
     })()
   );
@@ -62,7 +82,14 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((r) => store(request, r))
-        .catch(async () => (await caches.match(request)) || (await caches.match(OFFLINE_URL)) || new Response("Sin conexión", { status: 503 }))
+        .catch(
+          async () =>
+            (await caches.match(request)) ||
+            // La misma pantalla sin parámetros (p. ej. "/?source=pwa" → "/")
+            (await caches.match(url.pathname)) ||
+            (await caches.match(OFFLINE_URL)) ||
+            new Response("Sin conexión", { status: 503 })
+        )
     );
     return;
   }

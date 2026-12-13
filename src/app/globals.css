@@ -397,6 +397,16 @@ html {
   animation: shimmer 1.4s ease infinite;
 }
 
+/* Sobre la tarjeta verde los huesos son claros, no oscuros. */
+.on-brand .skeleton {
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, #fff 13%, transparent) 25%,
+    color-mix(in srgb, #fff 24%, transparent) 37%,
+    color-mix(in srgb, #fff 13%, transparent) 63%
+  );
+}
+
 @keyframes draw {
   from {
     stroke-dashoffset: var(--len, 1000);

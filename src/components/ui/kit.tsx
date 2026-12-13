@@ -533,15 +533,18 @@ export function Field({
 export function ProjectionBar({
   done,
   total,
+  from = 0,
   onBrand = false,
   label,
 }: {
   done: number;
   total: number;
+  /** Dónde empieza la barra (p. ej. el km del servicio anterior) */
+  from?: number;
   onBrand?: boolean;
   label: string;
 }) {
-  const pct = total > 0 ? Math.min(100, Math.max(0, (done / total) * 100)) : 0;
+  const pct = total > from ? Math.min(100, Math.max(0, ((done - from) / (total - from)) * 100)) : 0;
   return (
     <div
       role="progressbar"

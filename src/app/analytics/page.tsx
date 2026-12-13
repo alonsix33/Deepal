@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { ChartBarIcon, HouseIcon, LeafIcon } from "@phosphor-icons/react";
 import { useCar } from "@/lib/useCar";
+import { StatsSkeleton } from "@/components/ui/skeletons";
 import { computeMonthlySavings } from "@/lib/metrics";
 import { chargePlaces, monthlySpend, odometerSeries, weeklyKm } from "@/lib/insights";
 import { Card, EmptyState, Fit, Money, Pill, Screen, SectionTitle } from "@/components/ui/kit";
@@ -12,7 +13,7 @@ import { num, soles } from "@/lib/format";
 
 export default function StatsPage() {
   const car = useCar();
-  const { vehicle, charges, fuelUps, services, odometerLogs, settings, totals, eco, projection, hasData } = car;
+  const { vehicle, charges, fuelUps, services, odometerLogs, settings, totals, eco, projection, hasData, loading } = car;
 
   const weeks = useMemo(
     () => weeklyKm(odometerSeries(vehicle, charges, fuelUps, services, odometerLogs), 6),
@@ -22,6 +23,8 @@ export default function StatsPage() {
   const savings = useMemo(() => computeMonthlySavings(charges, fuelUps, settings), [charges, fuelUps, settings]);
   const places = useMemo(() => chargePlaces(charges).slice(0, 5), [charges]);
   const realPerKwh = totals.kwh > 0 ? (totals.energy + totals.parking) / totals.kwh : 0;
+
+  if (loading) return <StatsSkeleton />;
 
   if (!hasData) {
     return (

@@ -28,6 +28,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-[480px]">
+      {/* Sin conexión: franja arriba que empuja el contenido, así no tapa botones ni avisos. */}
+      <AnimatePresence initial={false}>
+        {offline && (
+          <motion.div
+            key="offline"
+            role="status"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="overflow-hidden bg-warn-bg text-warn-fg"
+          >
+            <p
+              className="flex items-center justify-center gap-2 px-5 pb-2.5 text-[13px] font-semibold"
+              style={{ paddingTop: "max(10px, env(safe-area-inset-top, 0px))" }}
+            >
+              <WifiSlashIcon size={16} weight="bold" />
+              Sin conexión. Ves lo último guardado y no se puede registrar
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {children}
 
       {showNav && <NavBar />}
@@ -43,18 +65,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         aria-live="polite"
       >
         <AnimatePresence>
-          {offline && (
-            <motion.div
-              key="offline"
-              initial={{ opacity: 0, y: 12, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.96 }}
-              className="flex h-9 items-center gap-2 rounded-full bg-warn-bg px-4 text-[13px] font-semibold text-warn-fg"
-            >
-              <WifiSlashIcon size={16} weight="bold" />
-              Sin conexión · ves lo último guardado
-            </motion.div>
-          )}
           {toasts.map((t) => (
             <motion.div
               key={t.id}

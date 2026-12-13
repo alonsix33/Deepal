@@ -36,10 +36,14 @@ export interface ServiceWindow {
   /** before: aún no entras al margen · open: ya puedes ir · late: te pasaste */
   status: "before" | "open" | "late";
   done: boolean;
+  /** El servicio registrado que lo cumple */
+  doneBy: { id: string; date: string; odometer: number } | null;
 }
 
 export interface ServiceProjection {
   nextServiceKm: number;
+  /** Dónde empezó el ciclo actual: el km del servicio anterior (el real, si se hizo antes o después). */
+  cycleStartKm: number;
   kmRemaining: number;
   /** km por día (se conserva el nombre por compatibilidad) */
   kmPerDayEwma: number;
@@ -60,6 +64,8 @@ export interface ServiceProjection {
   isOverdue: boolean;
 }
 
+/** Margen de la libreta de mantenimiento: cada servicio vale 500 km antes o después. */
+export const SERVICE_TOLERANCE_KM = 500;
 const HALF_LIFE_DAYS = 45;
 const MAX_PROJECTION_DAYS = 365 * 3;
 const DAY = 86_400_000;
@@ -148,8 +154,7 @@ export function computeServiceProjection(
   fuelUps: FuelUp[],
   services: Service[],
   odometerLogs: OdometerLog[] = [],
-  today: string = new Date().toISOString().slice(0, 10),
-  toleranceKm = 500
+  today: string = new Date().toISOString().slice(0, 10)
 ): ServiceProjection {
   const raw: Reading[] = [
     ...charges.filter((c) => (c.odometerEnd ?? 0) > 0).map((c) => ({ date: c.date, odometer: c.odometerEnd! })),
@@ -162,8 +167,7 @@ export function computeServiceProjection(
   }
   const points = cleanReadings(raw);
   const current = vehicle.currentOdometer;
-  // Margen fijo en km, igual para todos los servicios (según la libreta de mantenimiento: ±500 km).
-  const tol = Math.max(0, toleranceKm);
+  const tol = SERVICE_TOLERANCE_KM;
   const todayDay = toDay(today);
 
   const rate = decayedRate(points);
@@ -181,10 +185,10 @@ export function computeServiceProjection(
     return fromDay(Math.max(todayDay, anchor.day + Math.round(days)));
   };
 
-  const isDone = (m: number) =>
-    services.some(
+  const doneBy = (m: number) =>
+    services.find(
       (s) =>
-        Math.abs(s.odometer - m) <= Math.max(tol, 500) ||
+        Math.abs(s.odometer - m) <= tol ||
         s.serviceType.includes(`(${m.toLocaleString("en-US")} km)`)
     );
 
@@ -201,12 +205,18 @@ export function computeServiceProjection(
       targetEarly: dateFor(km, high),
       targetLate: dateFor(km, low),
       status: current > toKm ? "late" : current >= fromKm ? "open" : "before",
-      done: isDone(km),
+      done: !!doneBy(km),
+      doneBy: (() => {
+        const s = doneBy(km);
+        return s ? { id: s.id, date: s.date, odometer: s.odometer } : null;
+      })(),
     };
   });
 
   const next = windows.find((w) => !w.done) ?? null;
   const nextServiceKm = next?.km ?? windows[windows.length - 1].km;
+  const prevWindow = next ? windows[windows.indexOf(next) - 1] : undefined;
+  const cycleStartKm = Math.min(current, prevWindow ? prevWindow.doneBy?.odometer || prevWindow.km : 0);
   const daysSinceReading = last ? Math.max(0, todayDay - last.day) : 0;
 
   const recent60 = points.filter((p) => todayDay - p.day <= 60).length;
@@ -216,6 +226,7 @@ export function computeServiceProjection(
 
   return {
     nextServiceKm,
+    cycleStartKm,
     kmRemaining: Math.max(0, nextServiceKm - current),
     kmPerDayEwma: Math.round(rate * 10) / 10,
     kmPerDayLow: Math.round(low * 10) / 10,
@@ -226,7 +237,7 @@ export function computeServiceProjection(
     lastReading: last ? { date: fromDay(last.day), odometer: last.odometer } : null,
     daysSinceReading,
     estimatedOdometer: Math.round(anchor.odometer + rate * Math.max(0, todayDay - anchor.day)),
-    toleranceKm,
+    toleranceKm: tol,
     confidence,
     dataPoints: points.length,
     windowDays: span,

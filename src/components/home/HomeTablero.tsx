@@ -31,7 +31,7 @@ export function HomeTablero({ car, onOdometer }: { car: Car; onOdometer: () => v
   const { vehicle, projection, totals } = car;
   const sinceCharge = car.lastChargeDate ? daysBetween(car.lastChargeDate, car.today) : null;
   const target = projection.nextServiceKm;
-  const prev = target <= 5_000 ? 0 : target <= 10_000 ? 5_000 : target - 10_000;
+  const prev = projection.cycleStartKm;
   const frac = Math.min(1, Math.max(0, (vehicle.currentOdometer - prev) / (target - prev)));
   const len = (SWEEP / 360) * 2 * Math.PI * R;
   const ticks = Array.from({ length: 11 }, (_, i) => START + (SWEEP * i) / 10);

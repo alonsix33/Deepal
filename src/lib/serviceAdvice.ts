@@ -10,6 +10,8 @@ export interface ServiceAdvice {
   /** Una o dos frases de contexto */
   detail: string;
   tone: "ok" | "warn" | "danger" | "info";
+  /** Ya toca moverse: dentro del margen, pasado, o a menos de 45 días de entrar */
+  soon: boolean;
   /** Fecha sugerida para la cita (prellenar el formulario) */
   suggestedDate: string | null;
   /** Con cita: km con los que llegarías */
@@ -30,7 +32,9 @@ export function serviceAdvice(
   const w = p.next;
   const days = appt ? daysBetween(today, appt.date) : null;
   const active = appt != null && days != null && days >= 0;
-  const base = { suggestedDate: w?.target ?? null, kmAtAppointment: null, appointmentDays: active ? days : null };
+  const untilOpen = w?.opens ? daysBetween(today, w.opens) : null;
+  const soon = !!w && (w.status !== "before" || (untilOpen != null && untilOpen <= 45));
+  const base = { soon, suggestedDate: w?.target ?? null, kmAtAppointment: null, appointmentDays: active ? days : null };
 
   if (!w) return { ...base, headline: "Sin servicios pendientes", brief: "", detail: "", tone: "ok" };
   const range = `${num(w.fromKm)} a ${num(w.toKm)} km`;
@@ -82,6 +86,15 @@ export function serviceAdvice(
       headline: `Faltan ${num(p.kmRemaining)} km`,
       brief: "Faltan lecturas para proyectar la fecha",
       detail: "Con un par de lecturas más del odómetro te digo qué día llegas.",
+    };
+  }
+  // Falta mucho: no tiene sentido pedir que agende con meses de anticipación.
+  if (!soon) {
+    return {
+      ...base, tone: "ok",
+      headline: `Vas bien: faltan ${num(p.kmRemaining)} km`,
+      brief: `Próximo servicio hacia el ${compactDate(w.target, today)}`,
+      detail: `Llegas a los ${num(w.km)} km hacia el ${fullDate(w.target, today)}. Te aviso aquí cuando convenga agendar.`,
     };
   }
   const monday = mondayOf(w.target);

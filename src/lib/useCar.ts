@@ -22,7 +22,7 @@ export function useCar() {
     const eco = computeEcoMetrics(charges, fuelUps, settings);
     const today = todayLocalISO();
     const projection = computeServiceProjection(
-      vehicle, charges, fuelUps, services, odometerLogs, today, settings.serviceToleranceKm ?? 500
+      vehicle, charges, fuelUps, services, odometerLogs, today
     );
     return {
       vehicle,
@@ -38,6 +38,11 @@ export function useCar() {
       // Días desde el último registro de carga (dato real, no estimado)
       lastChargeDate: charges.reduce<string | null>((m, c) => (!m || c.date > m ? c.date : m), null),
       ready: isInitialized,
+      // Primera carga sin nada guardado en el teléfono: se muestran los huesos, no ceros.
+      loading:
+        !isInitialized &&
+        vehicle.currentOdometer === 0 &&
+        charges.length + fuelUps.length + services.length + odometerLogs.length === 0,
       hasData: charges.length + fuelUps.length + services.length + odometerLogs.length > 0,
     };
   }, [vehicle, charges, fuelUps, services, odometerLogs, settings, isInitialized]);

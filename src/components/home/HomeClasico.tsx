@@ -59,7 +59,7 @@ export function HomeClasico({ car, onOdometer }: { car: Car; onOdometer: () => v
             <span className="n-unit text-muted">km por rodar</span>
           </p>
           <div className="mt-4">
-            <ProjectionBar done={vehicle.currentOdometer} total={projection.nextServiceKm} label="Avance hacia el próximo servicio" />
+            <ProjectionBar from={projection.cycleStartKm} done={vehicle.currentOdometer} total={projection.nextServiceKm} label="Avance hacia el próximo servicio" />
           </div>
           <p className="t-label mt-4">{serviceSentence(car)} La parte rayada es proyección.</p>
         </Link>

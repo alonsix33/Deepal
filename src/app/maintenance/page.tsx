@@ -12,6 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { useStore } from "@/store/useStore";
 import { useCar } from "@/lib/useCar";
+import { ServiceSkeleton } from "@/components/ui/skeletons";
 import { serviceAdvice } from "@/lib/serviceAdvice";
 import {
   Button, Card, Field, IconCircle, Pill, ProjectionBar, Row, Screen, SectionTitle, Sheet,
@@ -31,7 +32,7 @@ const CONFIDENCE = {
 } as const;
 
 export default function ServicePage() {
-  const { vehicle, services, settings, projection: proj, totals, today } = useCar();
+  const { vehicle, services, settings, projection: proj, totals, today, loading } = useCar();
   const updateSettings = useStore((s) => s.updateSettings);
   const [apptOpen, setApptOpen] = useState(false);
 
@@ -42,6 +43,8 @@ export default function ServicePage() {
   const current = vehicle.currentOdometer;
   const sorted = [...services].sort((a, b) => (a.date < b.date ? 1 : -1));
   const stale = proj.daysSinceReading >= 7 && proj.kmPerDayEwma > 0;
+
+  if (loading) return <ServiceSkeleton />;
 
   return (
     <Screen title="Servicio">
@@ -55,7 +58,7 @@ export default function ServicePage() {
           <span className="display text-xl text-accent">km por rodar</span>
         </p>
         <div className="mt-5">
-          <ProjectionBar onBrand done={current} total={proj.nextServiceKm} label="Avance hacia el próximo servicio" />
+          <ProjectionBar onBrand from={proj.cycleStartKm} done={current} total={proj.nextServiceKm} label="Avance hacia el próximo servicio" />
         </div>
         <div className="mt-2.5 flex justify-between text-sm" style={{ color: "var(--tint)" }}>
           <span>{num(current)} km</span>
@@ -96,7 +99,7 @@ export default function ServicePage() {
           }
           title="Agendar la cita"
           subtitle={
-            next?.status === "before" && advice.suggestedDate
+            next?.status === "before" && advice.suggestedDate && advice.soon
               ? `Sugerida: ${fullDate(advice.suggestedDate, today)}`
               : next?.status === "open" && next.closes
                 ? `Cualquier día hasta el ${dayMonth(next.closes, today)}`
@@ -121,7 +124,7 @@ export default function ServicePage() {
               ] as const
             ).map(([label, km, date, reached], i) => (
               <li key={label} className={`flex items-center gap-4 py-3 ${i > 0 ? "border-t border-track" : ""}`}>
-                <span className="w-[72px] shrink-0">
+                <span className="shrink-0 whitespace-nowrap">
                   <span className="t-label block">{label}</span>
                   <span className="block text-[15px] font-semibold">{num(km)} km</span>
                 </span>
@@ -167,6 +170,7 @@ export default function ServicePage() {
           return (
             <Row
               key={w.km}
+              href={w.doneBy ? `/maintenance/${w.doneBy.id}/edit` : undefined}
               icon={
                 <IconCircle tone={tone}>
                   {w.done ? <CheckCircleIcon size={24} weight="fill" /> : <WrenchIcon size={24} weight="fill" />}
@@ -174,8 +178,10 @@ export default function ServicePage() {
               }
               title={`Servicio de ${num(w.km)} km`}
               subtitle={
-                w.done
-                  ? "Registrado"
+                w.doneBy
+                  ? [shortDate(w.doneBy.date, "0000"), w.doneBy.odometer > 0 && `${num(w.doneBy.odometer)} km`]
+                      .filter(Boolean)
+                      .join(" · ")
                   : current >= w.km
                     ? `Pasaste por ${num(current - w.km)} km`
                     : w.target

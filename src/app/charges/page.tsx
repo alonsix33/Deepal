@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { LightningIcon, PlusIcon } from "@phosphor-icons/react";
 import { useCar } from "@/lib/useCar";
+import { ChargesSkeleton } from "@/components/ui/skeletons";
 import { Button, Card, EmptyState, Fit, Screen, Segmented, buttonClass } from "@/components/ui/kit";
 import { RecordRow, mergeRecords, type RecordItem } from "@/components/RecordRow";
 import { monthHeading, num, soles } from "@/lib/format";
@@ -17,7 +18,7 @@ function itemCost(item: RecordItem): number {
 }
 
 export default function ChargesPage() {
-  const { charges, fuelUps, totals, today, ready } = useCar();
+  const { charges, fuelUps, totals, today, loading } = useCar();
   const [filter, setFilter] = useState<Filter>("all");
   const [limit, setLimit] = useState(PAGE);
 
@@ -80,6 +81,8 @@ export default function ChargesPage() {
 
   const newHref = filter === "fuel" ? "/fuel/new" : "/charges/new";
 
+  if (loading) return <ChargesSkeleton />;
+
   return (
     <Screen title="Cargas">
       <Segmented
@@ -127,13 +130,7 @@ export default function ChargesPage() {
         </AnimatePresence>
       </Card>
 
-      {!ready && records.length === 0 ? (
-        <div className="flex flex-col gap-2.5 pt-2">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="skeleton h-[72px] rounded-3xl" />
-          ))}
-        </div>
-      ) : filtered.length === 0 ? (
+      {filtered.length === 0 ? (
         <EmptyState
           icon={<LightningIcon size={30} weight="fill" />}
           title={filter === "fuel" ? "Cero gasolina hasta ahora" : "Aún no hay registros"}
