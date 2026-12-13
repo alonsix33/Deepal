@@ -44,8 +44,11 @@ export function computeEcoMetrics(
   // part of the real cost of that charging session.
   const totalChargingCostOnly = charges.reduce((s, c) => s + c.totalCost, 0);
 
-  // Net kWh delivered to motor after charging losses
-  const kwhNet = totalKwhCharged * chargingEfficiency;
+  // kwhCharged ya es energía neta: lo que entró a la batería ((fin − inicio) % × capacidad).
+  // Antes se le volvía a descontar la eficiencia de carga y el ahorro salía ~10 % más bajo.
+  const kwhNet = totalKwhCharged;
+  // Lo que salió de la red para meter esa energía (aquí sí cuenta la pérdida del cargador).
+  const kwhGrid = chargingEfficiency > 0 ? totalKwhCharged / chargingEfficiency : totalKwhCharged;
 
   // Estimated electric km driven (based on S05 consumption)
   const estimatedElectricKm =
@@ -58,7 +61,7 @@ export function computeEcoMetrics(
   const savedVsGasolinePEN = gasolineCostEqPEN - totalChargingCostOnly;
 
   // CO2: grid emissions vs gasoline equivalent (2.31 kg CO2/L)
-  const co2FromGridKg = totalKwhCharged * (co2GridIntensityGkwh / 1000);
+  const co2FromGridKg = kwhGrid * (co2GridIntensityGkwh / 1000);
   const co2IfGasolineKg = estimatedElectricKm * (gasolineRefConsumptionL100km / 100) * 2.31;
   const co2AvoidedKg = Math.max(0, co2IfGasolineKg - co2FromGridKg);
 

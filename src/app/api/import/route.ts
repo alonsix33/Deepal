@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     const filename = file.name.toLowerCase();
     const buffer = await file.arrayBuffer();
 
-    let importedData: {
+    const importedData: {
       charges?: number;
       fuelUps?: number;
       services?: number;

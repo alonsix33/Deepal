@@ -236,7 +236,7 @@ interface ChargeCreateData {
   notes?: string;
 }
 
-interface ChargeUpdateData extends Partial<ChargeCreateData> {}
+type ChargeUpdateData = Partial<ChargeCreateData>;
 
 // Fuel Ups
 interface FuelUpResponse {
@@ -263,7 +263,7 @@ interface FuelUpCreateData {
   notes?: string;
 }
 
-interface FuelUpUpdateData extends Partial<FuelUpCreateData> {}
+type FuelUpUpdateData = Partial<FuelUpCreateData>;
 
 // Services
 interface ServiceResponse {
@@ -290,7 +290,7 @@ interface ServiceCreateData {
   receiptUrl?: string;
 }
 
-interface ServiceUpdateData extends Partial<ServiceCreateData> {}
+type ServiceUpdateData = Partial<ServiceCreateData>;
 
 // Odometer Log
 interface OdometerLogResponse {

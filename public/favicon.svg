@@ -1,12 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1976D2"/>
-      <stop offset="100%" stop-color="#0D47A1"/>
-    </linearGradient>
-  </defs>
-  <!-- Rounded square, matches icon proportions at 64px -->
-  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
-  <!-- Bolt scaled to 64px canvas — same proportions, bold enough to read at 16px -->
-  <path d="M38.5 10.5 L23 34.5 H31.5 L21 53 L42 29 H33.5 Z" fill="white"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0e4b3b"/>
+  <g transform="translate(256 262) scale(1) translate(-256 -256)">
+    <path d="M126.1 331 A150 150 0 1 1 385.9 331" fill="none" stroke="#d2f56b" stroke-width="46" stroke-linecap="round"/>
+    <path d="M282 168 L206 276 H250 L230 360 L310 244 H264 Z" fill="#ffffff"/>
+  </g>
 </svg>
