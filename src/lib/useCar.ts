@@ -22,7 +22,7 @@ export function useCar() {
     const eco = computeEcoMetrics(charges, fuelUps, settings);
     const today = todayLocalISO();
     const projection = computeServiceProjection(
-      vehicle, charges, fuelUps, services, odometerLogs, today, settings.serviceTolerancePct ?? 10
+      vehicle, charges, fuelUps, services, odometerLogs, today, settings.serviceToleranceKm ?? 500
     );
     return {
       vehicle,

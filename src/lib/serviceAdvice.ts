@@ -19,7 +19,7 @@ export interface ServiceAdvice {
 
 /**
  * Convierte la proyección en una recomendación. La garantía acepta el servicio
- * dentro de un margen (± % del kilometraje), así que la pregunta útil no es
+ * dentro de un margen (± km fijos), así que la pregunta útil no es
  * "¿cuándo llego a 5,000?" sino "¿entre qué días puedo ir?".
  */
 export function serviceAdvice(

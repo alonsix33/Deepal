@@ -53,7 +53,7 @@ export interface ServiceProjection {
   /** Días desde la última lectura y odómetro estimado hoy */
   daysSinceReading: number;
   estimatedOdometer: number;
-  tolerancePct: number;
+  toleranceKm: number;
   confidence: "high" | "medium" | "low" | "none";
   dataPoints: number;
   windowDays: number;
@@ -66,6 +66,7 @@ const DAY = 86_400_000;
 
 /** Plan: 5,000 → 10,000 → 20,000 → 30,000 → … */
 export function getAllServiceMilestones(upToKm: number): number[] {
+  // Plan de la libreta de mantenimiento: 5,000, 10,000 y luego cada 10,000 km.
   const milestones = [5_000, 10_000];
   for (let next = 20_000; next <= upToKm; next += 10_000) milestones.push(next);
   return milestones;
@@ -148,7 +149,7 @@ export function computeServiceProjection(
   services: Service[],
   odometerLogs: OdometerLog[] = [],
   today: string = new Date().toISOString().slice(0, 10),
-  tolerancePct = 10
+  toleranceKm = 500
 ): ServiceProjection {
   const raw: Reading[] = [
     ...charges.filter((c) => (c.odometerEnd ?? 0) > 0).map((c) => ({ date: c.date, odometer: c.odometerEnd! })),
@@ -161,7 +162,8 @@ export function computeServiceProjection(
   }
   const points = cleanReadings(raw);
   const current = vehicle.currentOdometer;
-  const tol = Math.max(0, tolerancePct) / 100;
+  // Margen fijo en km, igual para todos los servicios (según la libreta de mantenimiento: ±500 km).
+  const tol = Math.max(0, toleranceKm);
   const todayDay = toDay(today);
 
   const rate = decayedRate(points);
@@ -182,13 +184,13 @@ export function computeServiceProjection(
   const isDone = (m: number) =>
     services.some(
       (s) =>
-        Math.abs(s.odometer - m) <= Math.max(m * tol, 500) ||
+        Math.abs(s.odometer - m) <= Math.max(tol, 500) ||
         s.serviceType.includes(`(${m.toLocaleString("en-US")} km)`)
     );
 
   const windows: ServiceWindow[] = getAllServiceMilestones(Math.max(30_000, current + 20_000)).map((km) => {
-    const fromKm = Math.round(km * (1 - tol));
-    const toKm = Math.round(km * (1 + tol));
+    const fromKm = Math.max(0, km - tol);
+    const toKm = km + tol;
     return {
       km,
       fromKm,
@@ -224,7 +226,7 @@ export function computeServiceProjection(
     lastReading: last ? { date: fromDay(last.day), odometer: last.odometer } : null,
     daysSinceReading,
     estimatedOdometer: Math.round(anchor.odometer + rate * Math.max(0, todayDay - anchor.day)),
-    tolerancePct,
+    toleranceKm,
     confidence,
     dataPoints: points.length,
     windowDays: span,

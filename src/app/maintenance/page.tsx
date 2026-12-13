@@ -138,7 +138,7 @@ export default function ServicePage() {
             {next.targetEarly && next.targetLate && next.targetEarly !== next.targetLate && current < next.km
               ? ` Según cómo ruedes, los ${num(next.km)} km caen entre el ${dayMonth(next.targetEarly, today)} y el ${dayMonth(next.targetLate, today)}.`
               : ""}{" "}
-            Margen de ±{proj.tolerancePct} %; se cambia en Ajustes.
+            Margen de ±{num(proj.toleranceKm)} km.
           </p>
           {stale && (
             <p className="t-caption mt-2 font-semibold text-ink">

@@ -104,8 +104,8 @@ export interface Settings {
   palette?: PaletteId;
   homeVariant?: HomeVariant;
   serviceAppointment?: ServiceAppointment | null;
-  /** Margen del servicio en % del kilometraje (5,000 ± 10 % = 4,500 a 5,500). Solo local. */
-  serviceTolerancePct?: number;
+  /** Margen del servicio en km, fijo para todos (5,000 ± 500 = 4,500 a 5,500). Solo local. */
+  serviceToleranceKm?: number;
 }
 
 export type PaletteId = "2" | "3" | "9";

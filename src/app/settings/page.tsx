@@ -271,10 +271,10 @@ export default function SettingsPage() {
       <section className="section">
         <SectionTitle>Servicio</SectionTitle>
         <Setting
-          label="Margen del servicio" suffix="% del kilometraje" decimals={0}
-          value={settings.serviceTolerancePct ?? 10}
-          onCommit={(v) => saveLocal({ serviceTolerancePct: Math.min(50, v) })}
-          hint="Con 10 %, el servicio de 5,000 km vale entre 4,500 y 5,500. Confírmalo con tu concesionario"
+          label="Margen del servicio" suffix="km antes o después" decimals={0}
+          value={settings.serviceToleranceKm ?? 500}
+          onCommit={(v) => saveLocal({ serviceToleranceKm: Math.min(5000, v) })}
+          hint="Según tu libreta: ±500 km. El de 5,000 km vale entre 4,500 y 5,500"
         />
       </section>
 
