@@ -1,641 +1,282 @@
 "use client";
 
-import React, { useState } from "react";
-import { AppLayout } from "@/components/layout/AppLayout";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { useStore } from "@/store/useStore";
-import { formatDate, formatCurrency, formatKm } from "@/lib/utils";
-import {
-  computeServiceProjection,
-  getAllServiceMilestones,
-  formatProjectionDate,
-} from "@/lib/serviceProjection";
-import { motion } from "framer-motion";
-import {
-  Plus,
-  Wrench,
-  Search,
-  Pencil,
-  Calendar,
-  Gauge,
-  Building,
-  AlertTriangle,
-  TrendingUp,
-  CheckCircle2,
-  Clock,
-  Zap,
-  Info,
-} from "lucide-react";
+import { useState } from "react";
 import Link from "next/link";
+import {
+  CalendarCheckIcon,
+  CalendarPlusIcon,
+  CheckCircleIcon,
+  PlusIcon,
+  ReceiptIcon,
+  WrenchIcon,
+} from "@phosphor-icons/react";
+import { useStore } from "@/store/useStore";
+import { useCar } from "@/lib/useCar";
+import { getAllServiceMilestones } from "@/lib/serviceProjection";
+import {
+  Button, Card, Field, IconCircle, Pill, ProjectionBar, Row, Screen, SectionTitle, Sheet,
+  buttonClass, type Tone,
+} from "@/components/ui/kit";
+import { RollingNumber } from "@/components/ui/RollingNumber";
+import {
+  daysBetween, longDate, monthShort, monthYear, num, shortDate, soles,
+} from "@/lib/format";
+import { todayLocalISO } from "@/lib/utils";
+import { toast } from "@/lib/toast";
+import type { ServiceAppointment } from "@/types";
 
-const CONFIDENCE_CONFIG = {
-  high: {
-    label: "Confianza alta",
-    color: "var(--md-tertiary)",
-    bg: "var(--md-tertiary-container)",
-    text: "var(--md-on-tertiary-container)",
-  },
-  medium: {
-    label: "Confianza media",
-    color: "var(--md-secondary)",
-    bg: "var(--md-secondary-container)",
-    text: "var(--md-on-secondary-container)",
-  },
-  low: {
-    label: "Pocos datos",
-    color: "var(--color-fuel)",
-    bg: "var(--color-fuel-container)",
-    text: "var(--color-fuel-on-container)",
-  },
-  none: {
-    label: "Sin datos",
-    color: "var(--md-on-surface-variant)",
-    bg: "var(--md-surface-container-high)",
-    text: "var(--md-on-surface-variant)",
-  },
-};
+const CONFIDENCE = {
+  high: "confianza alta",
+  medium: "confianza media",
+  low: "pocos datos",
+  none: "sin datos",
+} as const;
 
-export default function MaintenancePage() {
-  const { services, vehicle, charges, fuelUps, odometerLogs } = useStore();
-  const [searchTerm, setSearchTerm] = useState("");
+function shortMonthYear(d: Date | null): string {
+  return d ? `${monthShort(d.getMonth() + 1)} ${d.getFullYear()}` : "—";
+}
 
-  const filteredServices = services
-    .filter(
-      (s) =>
-        s.serviceType.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.provider?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.notes?.toLowerCase().includes(searchTerm.toLowerCase())
-    )
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+export default function ServicePage() {
+  const { vehicle, services, settings, projection: proj, totals, today } = useCar();
+  const updateSettings = useStore((s) => s.updateSettings);
+  const [apptOpen, setApptOpen] = useState(false);
 
-  const totalCost = services.reduce((sum, s) => sum + s.costPEN, 0);
+  const appt = settings.serviceAppointment ?? null;
+  const apptDays = appt ? daysBetween(today, appt.date) : null;
+  const apptActive = appt != null && apptDays != null && apptDays >= 0;
+  const kmAtAppt =
+    apptActive && proj.kmPerDayEwma > 0
+      ? Math.round(vehicle.currentOdometer + proj.kmPerDayEwma * apptDays!)
+      : null;
 
-  const proj = computeServiceProjection(vehicle, charges, fuelUps, services, odometerLogs);
-  const conf = CONFIDENCE_CONFIG[proj.confidence];
+  const current = vehicle.currentOdometer;
+  const milestones = getAllServiceMilestones(Math.max(30_000, current + 20_000));
+  const isDone = (m: number) => services.some((s) => Math.abs(s.odometer - m) <= 1_500);
+  const nextPending = milestones.find((m) => !isDone(m));
+  const sorted = [...services].sort((a, b) => (a.date < b.date ? 1 : -1));
 
-  // Milestones up to 20k beyond current (show relevant upcoming ones)
-  const visibleUpTo = Math.max(50_000, vehicle.currentOdometer + 20_000);
-  const milestones = getAllServiceMilestones(visibleUpTo);
-  // Mark done: a milestone is done if a service exists within ±1500 km of it
-  const doneMilestones = new Set(
-    milestones.filter((m) =>
-      services.some((s) => Math.abs(s.odometer - m) <= 1_500)
-    )
-  );
+  // Rango entre el escenario más temprano y el más tardío
+  const dates = [proj.earlyDate, proj.expectedDate, proj.lateDate]
+    .filter((d): d is Date => d != null)
+    .sort((a, b) => a.getTime() - b.getTime());
+  const range =
+    dates.length >= 2 && shortMonthYear(dates[0]) !== shortMonthYear(dates[dates.length - 1])
+      ? ([dates[0], dates[dates.length - 1]] as const)
+      : null;
 
-  const isUrgent = !proj.isOverdue && proj.kmRemaining <= 1_000;
+  let heroNote: string;
+  if (apptActive) {
+    heroNote =
+      apptDays === 0
+        ? "Hoy es la cita."
+        : `Tu cita es en ${apptDays} ${apptDays === 1 ? "día" : "días"}${
+            kmAtAppt ? `; llegarías con unos ${num(kmAtAppt)} km.` : "."
+          }`;
+  } else if (proj.isOverdue) {
+    heroNote = "Ya llegaste al kilometraje. Agenda la cita.";
+  } else if (proj.expectedDate) {
+    heroNote = `Llegas hacia ${monthYear(proj.expectedDate)} a ${num(proj.kmPerDayEwma, 1)} km al día.`;
+  } else {
+    heroNote = "Con más lecturas del odómetro te proyecto la fecha.";
+  }
 
   return (
-    <AppLayout>
-      <div className="space-y-4 pb-6">
-        {/* Header */}
-        <div className="flex items-center justify-between pt-1">
-          <div>
-            <h1
-              className="text-2xl font-bold"
-              style={{
-                color: "var(--md-on-surface)",
-                fontFamily: "var(--font-display, 'Space Grotesk', system-ui)",
-              }}
-            >
-              Mantenimiento
-            </h1>
-            <p
-              className="text-sm mt-0.5"
-              style={{ color: "var(--md-on-surface-variant)" }}
-            >
-              Servicios y proyección
+    <Screen title="Servicio">
+      {/* ── Hero ── */}
+      <section className="on-brand card-brand" style={{ borderRadius: "var(--r-hero)", padding: "var(--pad-hero)" }}>
+        <p className="text-[15px]" style={{ color: "var(--tint)" }}>
+          Próximo servicio
+        </p>
+        <p className="mt-1.5 flex items-baseline gap-2">
+          <RollingNumber text={num(proj.kmRemaining)} className="n-xl" />
+          <span className="display text-xl text-accent">km por rodar</span>
+        </p>
+        <div className="mt-5">
+          <ProjectionBar onBrand done={current} total={proj.nextServiceKm} label="Avance hacia el próximo servicio" />
+        </div>
+        <div className="mt-2.5 flex justify-between text-sm" style={{ color: "var(--tint)" }}>
+          <span>{num(current)} km</span>
+          <span>{num(proj.nextServiceKm)} km</span>
+        </div>
+        <p className="t-body mt-5">{heroNote}</p>
+      </section>
+
+      {/* ── Cita ── */}
+      {apptActive ? (
+        <Card tone="tint" className="flex items-center gap-4">
+          <CalendarCheckIcon size={32} weight="fill" className="shrink-0 text-ink" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm">Cita agendada</p>
+            <p className="display mt-0.5 text-[22px] text-ink first-letter:uppercase">
+              {longDate(appt!.date)}
+            </p>
+            <p className="mt-0.5 truncate text-sm">
+              {[appt!.time, appt!.place].filter(Boolean).join(" · ") || "Sin hora ni lugar"}
             </p>
           </div>
-          <Link href="/maintenance/new">
-            <Button
-              variant="filled"
-              size="sm"
-              className="gap-2"
-              style={
-                {
-                  background: "var(--color-service)",
-                  color: "white",
-                } as React.CSSProperties
-              }
-            >
-              <Plus className="w-4 h-4" />
-              Nuevo
-            </Button>
-          </Link>
-        </div>
-
-        {/* ── Projection card ── */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, ease: [0.32, 0.72, 0, 1] }}
-          className="rounded-[var(--shape-xl)] overflow-hidden"
-          style={{ background: "var(--md-surface-container)" }}
-        >
-          {/* Top strip: next service status */}
-          <div
-            className="px-5 py-4 flex items-center gap-3"
-            style={{
-              background: proj.isOverdue
-                ? "var(--md-error-container)"
-                : isUrgent
-                ? "var(--color-fuel-container)"
-                : "var(--color-service-container)",
-            }}
+          <button
+            type="button"
+            onClick={() => setApptOpen(true)}
+            className="pressable h-11 shrink-0 rounded-full bg-surface px-4 text-sm font-semibold text-ink"
           >
-            <div
-              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-              style={{
-                background: proj.isOverdue
-                  ? "var(--md-error)"
-                  : isUrgent
-                  ? "var(--color-fuel)"
-                  : "var(--color-service)",
-              }}
-            >
-              {proj.isOverdue ? (
-                <AlertTriangle className="w-4 h-4 text-white" />
-              ) : isUrgent ? (
-                <AlertTriangle className="w-4 h-4 text-white" />
-              ) : (
-                <CheckCircle2 className="w-4 h-4 text-white" />
-              )}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p
-                className="text-sm font-semibold"
-                style={{
-                  color: proj.isOverdue
-                    ? "var(--md-on-error-container)"
-                    : isUrgent
-                    ? "var(--color-fuel-on-container)"
-                    : "var(--color-service-on-container)",
-                }}
-              >
-                {proj.isOverdue
-                  ? "Servicio vencido"
-                  : `Próximo servicio a los ${formatKm(proj.nextServiceKm)}`}
-              </p>
-              <p
-                className="text-xs mt-0.5"
-                style={{
-                  color: proj.isOverdue
-                    ? "var(--md-on-error-container)"
-                    : isUrgent
-                    ? "var(--color-fuel-on-container)"
-                    : "var(--color-service-on-container)",
-                  opacity: 0.8,
-                }}
-              >
-                {proj.isOverdue
-                  ? "Agenda una cita en Derco Center"
-                  : `Faltan ${formatKm(proj.kmRemaining)}`}
-              </p>
-            </div>
-            <div
-              className="text-right shrink-0"
-              style={{
-                color: proj.isOverdue
-                  ? "var(--md-on-error-container)"
-                  : isUrgent
-                  ? "var(--color-fuel-on-container)"
-                  : "var(--color-service-on-container)",
-              }}
-            >
-              <p className="text-xs opacity-60">Odómetro</p>
-              <p className="text-sm font-bold">
-                {formatKm(vehicle.currentOdometer)}
-              </p>
-            </div>
+            Cambiar
+          </button>
+        </Card>
+      ) : (
+        <Row
+          onClick={() => setApptOpen(true)}
+          icon={
+            <IconCircle tone="tint">
+              <CalendarPlusIcon size={24} weight="fill" />
+            </IconCircle>
+          }
+          title="Agendar la cita"
+          subtitle="Anota fecha, hora y taller para tenerla a la vista"
+        />
+      )}
+
+      {/* ── Proyección ── */}
+      {proj.confidence !== "none" && !proj.isOverdue && (
+        <Card>
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-[17px] font-semibold">Cuándo llegarías</h2>
+            <span className="text-sm text-muted">{CONFIDENCE[proj.confidence]}</span>
           </div>
-
-          {/* Body: projection */}
-          <div className="px-5 py-4 space-y-4">
-            <div className="flex items-center gap-2">
-              <TrendingUp
-                className="w-4 h-4"
-                style={{ color: "var(--color-service)" }}
-              />
-              <span
-                className="text-xs font-semibold tracking-wide uppercase"
-                style={{ color: "var(--md-on-surface-variant)" }}
-              >
-                Proyección de fecha
-              </span>
-            </div>
-
-            {proj.confidence === "none" ? (
-              <div
-                className="flex items-start gap-3 p-3 rounded-[var(--shape-md)]"
-                style={{ background: "var(--md-surface-container-high)" }}
-              >
-                <Info
-                  className="w-4 h-4 mt-0.5 shrink-0"
-                  style={{ color: "var(--md-on-surface-variant)" }}
-                />
-                <div>
-                  <p
-                    className="text-sm font-medium"
-                    style={{ color: "var(--md-on-surface)" }}
-                  >
-                    Sin suficientes datos
-                  </p>
-                  <p
-                    className="text-xs mt-0.5"
-                    style={{ color: "var(--md-on-surface-variant)" }}
-                  >
-                    Registra al menos 2 eventos con odómetro (cargas o
-                    combustible) para proyectar la fecha del próximo servicio.
-                  </p>
-                </div>
+          <p className="mt-4 flex items-baseline gap-2">
+            <span className="n-md first-letter:uppercase">{shortMonthYear(proj.expectedDate)}</span>
+            <span className="t-label">a {num(proj.kmPerDayEwma, 1)} km al día</span>
+          </p>
+          {range && (
+            <div className="mt-5">
+              <div className="hatch h-5 rounded-full" />
+              <div className="mt-2 flex justify-between text-sm">
+                <span>{shortMonthYear(range[0])}</span>
+                <span className="t-label">rango probable</span>
+                <span>{shortMonthYear(range[1])}</span>
               </div>
-            ) : (
-              <>
-                {/* Rate info */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Zap
-                      className="w-3.5 h-3.5"
-                      style={{ color: "var(--md-primary)" }}
-                    />
-                    <span
-                      className="text-xs"
-                      style={{ color: "var(--md-on-surface-variant)" }}
-                    >
-                      Ritmo actual (EWMA)
-                    </span>
-                  </div>
-                  <span
-                    className="text-sm font-bold"
-                    style={{ color: "var(--md-on-surface)" }}
-                  >
-                    {proj.kmPerDayEwma} km/día
-                  </span>
-                </div>
-
-                <div
-                  className="text-xs"
-                  style={{ color: "var(--md-on-surface-variant)" }}
-                >
-                  Basado en {proj.dataPoints} registros ·{" "}
-                  {proj.windowDays > 0 ? `${proj.windowDays} días de historial` : "historial limitado"}
-                </div>
-
-                {/* Three-scenario timeline */}
-                <div
-                  className="rounded-[var(--shape-md)] overflow-hidden"
-                  style={{ background: "var(--md-surface-container-high)" }}
-                >
-                  {[
-                    {
-                      icon: "⚡",
-                      label: "Ritmo elevado",
-                      date: proj.earlyDate,
-                      rate: proj.kmPerDayP75,
-                      isMain: false,
-                    },
-                    {
-                      icon: "●",
-                      label: "Estimación central",
-                      date: proj.expectedDate,
-                      rate: proj.kmPerDayEwma,
-                      isMain: true,
-                    },
-                    {
-                      icon: "○",
-                      label: "Ritmo reducido",
-                      date: proj.lateDate,
-                      rate: proj.kmPerDayP25,
-                      isMain: false,
-                    },
-                  ].map((scenario, i, arr) => (
-                    <div
-                      key={scenario.label}
-                      className="flex items-center justify-between px-4 py-3"
-                      style={{
-                        background: scenario.isMain
-                          ? "var(--color-service-container)"
-                          : "transparent",
-                        borderBottom:
-                          i < arr.length - 1
-                            ? "1px solid var(--md-outline-variant)"
-                            : undefined,
-                      }}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className="text-base leading-none"
-                          style={{
-                            color: scenario.isMain
-                              ? "var(--color-service)"
-                              : "var(--md-on-surface-variant)",
-                          }}
-                        >
-                          {scenario.icon}
-                        </span>
-                        <div>
-                          <p
-                            className="text-xs font-medium"
-                            style={{
-                              color: scenario.isMain
-                                ? "var(--color-service-on-container)"
-                                : "var(--md-on-surface-variant)",
-                            }}
-                          >
-                            {scenario.label}
-                          </p>
-                          {scenario.rate > 0 && (
-                            <p
-                              className="text-[10px] mt-0.5"
-                              style={{
-                                color: scenario.isMain
-                                  ? "var(--color-service-on-container)"
-                                  : "var(--md-on-surface-variant)",
-                                opacity: 0.7,
-                              }}
-                            >
-                              ~{scenario.rate} km/día
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <span
-                        className="text-sm font-bold"
-                        style={{
-                          color: scenario.isMain
-                            ? "var(--color-service-on-container)"
-                            : "var(--md-on-surface)",
-                          fontFamily: "var(--font-display, system-ui)",
-                        }}
-                      >
-                        {scenario.date
-                          ? formatProjectionDate(scenario.date)
-                          : "—"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Confidence badge */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Clock
-                      className="w-3.5 h-3.5"
-                      style={{ color: "var(--md-on-surface-variant)" }}
-                    />
-                    <span
-                      className="text-[11px]"
-                      style={{ color: "var(--md-on-surface-variant)" }}
-                    >
-                      Ingresá el odómetro en cada carga para mejorar la
-                      proyección
-                    </span>
-                  </div>
-                  <span
-                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ml-2"
-                    style={{ background: conf.bg, color: conf.text }}
-                  >
-                    {conf.label}
-                  </span>
-                </div>
-              </>
-            )}
-          </div>
-        </motion.div>
-
-        {/* Stats */}
-        <div className="grid grid-cols-2 gap-3">
-          {[
-            {
-              label: "Servicios",
-              value: String(services.length),
-              color: "var(--color-service)",
-            },
-            { label: "Costo total", value: formatCurrency(totalCost) },
-          ].map((stat) => (
-            <div key={stat.label} className="card-filled p-3 text-center">
-              <p
-                className="text-xl font-bold"
-                style={{
-                  color: stat.color ?? "var(--md-on-surface)",
-                  fontFamily: "var(--font-display, system-ui)",
-                }}
-              >
-                {stat.value}
-              </p>
-              <p
-                className="text-[11px] mt-0.5"
-                style={{ color: "var(--md-on-surface-variant)" }}
-              >
-                {stat.label}
-              </p>
             </div>
+          )}
+          <p className="t-caption mt-4">
+            Calculado con {proj.dataPoints} lecturas en {num(proj.windowDays)} días. Lo rayado es proyección.
+          </p>
+        </Card>
+      )}
+
+      {/* ── Plan ── */}
+      <SectionTitle>Plan de servicios</SectionTitle>
+      <div className="flex flex-col gap-2.5">
+        {milestones.slice(0, 5).map((m) => {
+          const done = isDone(m);
+          const isNext = m === nextPending;
+          const overdue = isNext && current >= m;
+          const tone: Tone = done ? "ok" : overdue ? "danger" : isNext ? "warn" : "info";
+          const label = done ? "Hecho" : overdue ? "Revisar" : isNext ? "Próximo" : "Después";
+          return (
+            <Row
+              key={m}
+              icon={
+                <IconCircle tone={tone}>
+                  {done ? <CheckCircleIcon size={24} weight="fill" /> : <WrenchIcon size={24} weight="fill" />}
+                </IconCircle>
+              }
+              title={`Servicio de ${num(m)} km`}
+              subtitle={
+                done
+                  ? "Registrado"
+                  : overdue
+                    ? `Pasado por ${num(current - m)} km`
+                    : `Faltan ${num(m - current)} km`
+              }
+              trailing={<Pill tone={tone}>{label}</Pill>}
+            />
+          );
+        })}
+      </div>
+
+      {/* ── Historial ── */}
+      <SectionTitle
+        trailing={sorted.length > 0 ? <span className="text-sm text-muted">{soles(totals.service)}</span> : undefined}
+      >
+        Historial
+      </SectionTitle>
+      {sorted.length === 0 ? (
+        <p className="rounded-3xl bg-surface px-5 py-4 text-sm text-muted">
+          Todavía no registras ningún servicio. Cuando salgas del taller, anótalo con el botón de abajo.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {sorted.map((s) => (
+            <Row
+              key={s.id}
+              href={`/maintenance/${s.id}/edit`}
+              icon={
+                <IconCircle tone="bg">
+                  <ReceiptIcon size={24} weight="fill" />
+                </IconCircle>
+              }
+              title={s.serviceType}
+              subtitle={[shortDate(s.date, today), `${num(s.odometer)} km`, s.provider].filter(Boolean).join(" · ")}
+              trailing={<span className="shrink-0 text-[15px] font-semibold">{soles(s.costPEN)}</span>}
+            />
           ))}
         </div>
+      )}
+      <Link href="/maintenance/new" className={`${buttonClass("secondary", "md")} mt-1`}>
+        <PlusIcon size={20} weight="bold" />
+        Registrar servicio
+      </Link>
 
-        {/* Search */}
-        <div className="relative">
-          <Search
-            className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4"
-            style={{ color: "var(--md-on-surface-variant)" }}
-          />
-          <Input
-            placeholder="Buscar por tipo de servicio..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10 h-11"
-          />
-        </div>
+      <AppointmentSheet
+        open={apptOpen}
+        onClose={() => setApptOpen(false)}
+        value={appt}
+        onSave={(v) => {
+          updateSettings({ serviceAppointment: v });
+          toast.ok(v ? "Cita guardada" : "Cita quitada");
+          setApptOpen(false);
+        }}
+      />
+    </Screen>
+  );
+}
 
-        {/* List */}
-        <div className="space-y-2.5">
-          {filteredServices.length === 0 ? (
-            <div className="card-outlined text-center py-14 px-6">
-              <div
-                className="w-14 h-14 rounded-full mx-auto flex items-center justify-center mb-4"
-                style={{ background: "var(--color-service-container)" }}
-              >
-                <Wrench
-                  className="w-7 h-7"
-                  style={{ color: "var(--color-service)" }}
-                />
-              </div>
-              <p
-                className="font-semibold text-base"
-                style={{ color: "var(--md-on-surface)" }}
-              >
-                Sin servicios registrados
-              </p>
-              <p
-                className="text-sm mt-1"
-                style={{ color: "var(--md-on-surface-variant)" }}
-              >
-                Registra el primer servicio de tu vehículo
-              </p>
-              <Link href="/maintenance/new" className="mt-5 inline-block">
-                <Button
-                  variant="filled"
-                  className="gap-2"
-                  style={
-                    {
-                      background: "var(--color-service)",
-                    } as React.CSSProperties
-                  }
-                >
-                  <Plus className="w-4 h-4" />
-                  Registrar Servicio
-                </Button>
-              </Link>
-            </div>
-          ) : (
-            filteredServices.map((service) => (
-              <div key={service.id} className="card-outlined p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <div
-                      className="w-9 h-9 rounded-[var(--shape-md)] flex items-center justify-center shrink-0"
-                      style={{
-                        background: "var(--color-service-container)",
-                        color: "var(--color-service)",
-                      }}
-                    >
-                      <Wrench className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3
-                        className="font-semibold text-sm truncate"
-                        style={{ color: "var(--md-on-surface)" }}
-                      >
-                        {service.serviceType}
-                      </h3>
-                      <div
-                        className="flex flex-wrap gap-2 mt-1 text-xs"
-                        style={{ color: "var(--md-on-surface-variant)" }}
-                      >
-                        <span className="flex items-center gap-1">
-                          <Calendar className="w-3 h-3" />
-                          {formatDate(service.date)}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Gauge className="w-3 h-3" />
-                          {formatKm(service.odometer)}
-                        </span>
-                        {service.provider && (
-                          <span className="flex items-center gap-1">
-                            <Building className="w-3 h-3" />
-                            {service.provider}
-                          </span>
-                        )}
-                      </div>
-                      {service.notes && (
-                        <p
-                          className="text-xs mt-1 truncate"
-                          style={{ color: "var(--md-on-surface-variant)" }}
-                        >
-                          {service.notes}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p
-                      className="font-bold text-sm"
-                      style={{ color: "var(--color-service)" }}
-                    >
-                      {formatCurrency(service.costPEN)}
-                    </p>
-                    <Link href={`/maintenance/${service.id}/edit`}>
-                      <Button variant="ghost" size="icon" className="mt-1 h-7 w-7"
-                        style={{ color: "var(--md-on-surface-variant)" } as React.CSSProperties}>
-                        <Pencil className="w-3.5 h-3.5" />
-                      </Button>
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
+function AppointmentSheet({
+  open,
+  onClose,
+  value,
+  onSave,
+}: {
+  open: boolean;
+  onClose: () => void;
+  value: ServiceAppointment | null;
+  onSave: (v: ServiceAppointment | null) => void;
+}) {
+  const [date, setDate] = useState(value?.date ?? todayLocalISO());
+  const [time, setTime] = useState(value?.time ?? "09:00");
+  const [place, setPlace] = useState(value?.place ?? "");
 
-        {/* ── Schedule table ── */}
-        <div className="card-outlined p-4">
-          <h3
-            className="font-semibold mb-3 text-sm"
-            style={{
-              color: "var(--md-on-surface)",
-              fontFamily: "var(--font-display, system-ui)",
-            }}
-          >
-            Programa de Mantenimiento
-          </h3>
-          <div className="space-y-0">
-            {milestones.map((km, i) => {
-              const isDone = doneMilestones.has(km);
-              const isNext = km === proj.nextServiceKm;
-              return (
-                <div
-                  key={km}
-                  className="flex items-center gap-3 py-2.5"
-                  style={{
-                    borderBottom:
-                      i < milestones.length - 1
-                        ? "1px solid var(--md-outline-variant)"
-                        : undefined,
-                  }}
-                >
-                  {/* Status dot */}
-                  <div
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{
-                      background: isDone
-                        ? "var(--md-tertiary)"
-                        : isNext
-                        ? "var(--color-service)"
-                        : "var(--md-outline-variant)",
-                    }}
-                  />
-                  <span
-                    className="flex-1 text-sm"
-                    style={{
-                      color: isDone
-                        ? "var(--md-on-surface-variant)"
-                        : isNext
-                        ? "var(--md-on-surface)"
-                        : "var(--md-on-surface-variant)",
-                      fontWeight: isNext ? 600 : 400,
-                      textDecoration: isDone ? "line-through" : undefined,
-                      opacity: isDone ? 0.6 : 1,
-                    }}
-                  >
-                    {formatKm(km)}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {isNext && (
-                      <span
-                        className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
-                        style={{
-                          background: "var(--color-service-container)",
-                          color: "var(--color-service-on-container)",
-                        }}
-                      >
-                        próximo
-                      </span>
-                    )}
-                    {isDone && (
-                      <CheckCircle2
-                        className="w-3.5 h-3.5"
-                        style={{ color: "var(--md-tertiary)" }}
-                      />
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+  return (
+    <Sheet open={open} onClose={onClose} title="Cita en el taller">
+      <div className="flex flex-col gap-3">
+        <div className="flex gap-3">
+          <Field kind="date" label="Fecha" value={date} onChange={setDate} />
+          <Field kind="time" label="Hora" value={time} onChange={setTime} />
         </div>
+        <Field label="Taller" value={place} onChange={setPlace} placeholder="DercoCenter Surco" />
+        <Button
+          size="lg"
+          className="mt-1 w-full"
+          disabled={!date}
+          onClick={() => onSave({ date, time: time || undefined, place: place.trim() || undefined })}
+        >
+          Guardar cita
+        </Button>
+        {value && (
+          <Button variant="quiet" className="w-full" onClick={() => onSave(null)}>
+            Quitar cita
+          </Button>
+        )}
       </div>
-    </AppLayout>
+    </Sheet>
   );
 }

@@ -1,10 +1,3 @@
-import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
-
 // Returns today's date as "YYYY-MM-DD" in the user's local timezone.
 // new Date().toISOString() returns UTC, which is wrong for users behind UTC
 // (e.g. Peru UTC-5: 8 PM on May 10 → ISO gives "2026-05-11").

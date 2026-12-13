@@ -418,29 +418,31 @@ Con Vercel Cron (vercel.json):
 
 ---
 
-## Diseño — Material Design 3
+## Diseño — sistema propio
 
-La app implementa el sistema de color MD3 completo con tokens CSS:
+Todo valor visual está declarado en `src/app/globals.css`. Las pantallas no inventan tamaños, radios ni colores: usan estos tokens y las clases de `src/components/ui/kit.tsx`.
 
-```css
-/* Ejemplo de tokens disponibles */
---md-primary            /* Deepal Tech Blue: #0057CC */
---md-on-primary
---md-primary-container
---md-secondary          /* #4F5F7A */
---md-tertiary           /* Electric Green: #006C51 */
---md-error              /* #B3261E */
---md-surface            /* #F7F9FD (light) / #0F1317 (dark) */
+| Qué | Dónde | Notas |
+|---|---|---|
+| Paletas | `html[data-palette="2" \| "3" \| "9"]` | 2 = Bosque + lima (por defecto), 9 = Bosque + naranja, 3 = Cobalto + naranja. Se elige en Ajustes. |
+| Color | `--brand --accent --tint --bg --ink --muted`, estados `ok/warn/danger/info`, series `--series-energy/fuel/parking/service` | Disponibles como utilidades Tailwind (`bg-brand`, `text-muted`…). |
+| Espaciado | `--gutter 20` `--stack 16` `--section 32` `--pad-card 22` `--pad-hero 24` `--tap 44` | Composición con `.screen .stack .list .section .cluster`. |
+| Radios | `--r-hero 32` `--r-card 28` `--r-row 24` `--r-field 20` `--r-pill` | |
+| Números | `.n-hero .n-xl .n-lg .n-md .n-sm .n-unit` | Bricolage Grotesque. Para cifras que pueden crecer, envolver en `<Fit>` (encoge hasta que quepa) o usar `compact()`. |
+| Texto | `.t-title .t-heading .t-body .t-label .t-caption` | Inter Tight. |
 
-/* Colores semánticos por categoría */
---color-fuel            /* Naranja combustible */
---color-service         /* Púrpura mantenimiento */
---color-parking         /* Amarillo parking */
-```
+Reglas de producto:
 
-Dark mode: toggle vía clase `.dark` en `<html>`, gestionado por `ThemeProvider`.
+- **Solo se muestra lo que se registra.** El odómetro es total: la app no separa km eléctricos de km a gasolina. Lo único estimado es el ahorro frente a un SUV, y siempre se rotula como estimado.
+- **El rayado significa proyección.** Lo sólido es dato; lo rayado, cálculo a futuro (`.hatch`, `ProjectionBar`).
+- **Elegir de una lista = `Picker`.** Un campo que abre una hoja con las opciones ordenadas, buscador y, si aplica, crear una nueva. No usar nubes de chips. Dos a cuatro opciones fijas = `Segmented`.
+- **`S/` y su cifra nunca se separan** (`soles()` usa espacio de no separación).
+- La navegación flotante en píldora es una decisión del dueño del producto.
+- Inicio tiene cuatro diseños (`settings.homeVariant`): `tablero`, `bitacora`, `boleta`, `clasico`.
 
-Tipografía: **NOS** (custom, display) + **Space Grotesk** + **Inter**.
+Solo en el dispositivo (no viajan a la base): `palette`, `homeVariant`, `serviceAppointment` y los parámetros del cálculo de ahorro. Versión del store persistido: 5.
+
+Íconos: `@phosphor-icons/react`. Gráficos: SVG propio en `src/components/charts/charts.tsx`.
 
 ---
 

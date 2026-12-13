@@ -100,6 +100,19 @@ export interface Settings {
   gasolinePricePEN: number;             // Gasoline price S//L, default 5.87
   co2GridIntensityGkwh: number;         // Peru grid CO2 intensity g/kWh, default 218
   evConsumptionKwh100km: number;        // S05 consumption kWh/100km, default 15.1
+  // Solo en el dispositivo
+  palette?: PaletteId;
+  homeVariant?: HomeVariant;
+  serviceAppointment?: ServiceAppointment | null;
+}
+
+export type PaletteId = "2" | "3" | "9";
+export type HomeVariant = "tablero" | "bitacora" | "boleta" | "clasico";
+
+export interface ServiceAppointment {
+  date: string; // "YYYY-MM-DD"
+  time?: string; // "HH:MM"
+  place?: string;
 }
 
 export interface DashboardStats {

@@ -3,43 +3,19 @@
 import { useEffect } from "react";
 import { useStore } from "@/store/useStore";
 
+// Aplica la paleta elegida (Ajustes → Apariencia) al <html>.
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const { settings } = useStore();
+  const palette = useStore((s) => s.settings?.palette ?? "2");
 
   useEffect(() => {
     const root = document.documentElement;
-    const theme = settings?.theme ?? "system";
-
-    if (theme === "dark") {
-      root.classList.add("dark");
-    } else if (theme === "light") {
-      root.classList.remove("dark");
-    } else {
-      // system
-      const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-      if (prefersDark) {
-        root.classList.add("dark");
-      } else {
-        root.classList.remove("dark");
-      }
-    }
-  }, [settings?.theme]);
-
-  // Also listen to system preference changes when theme is "system"
-  useEffect(() => {
-    if ((settings?.theme ?? "system") !== "system") return;
-
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const handler = (e: MediaQueryListEvent) => {
-      if (e.matches) {
-        document.documentElement.classList.add("dark");
-      } else {
-        document.documentElement.classList.remove("dark");
-      }
-    };
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, [settings?.theme]);
+    root.dataset.palette = palette;
+    root.classList.remove("dark");
+    const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", bg || "#f2f4ef");
+  }, [palette]);
 
   return <>{children}</>;
 }

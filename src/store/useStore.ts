@@ -34,7 +34,8 @@ interface AppState {
   setError: (error: string | null) => void;
 
   // Initialize from API
-  initializeFromAPI: () => Promise<void>;
+  initializeFromAPI: (force?: boolean) => Promise<void>;
+  lastSyncedAt: number | null;
 
   // Vehicle
   vehicle: Vehicle;
@@ -129,9 +130,11 @@ export const useStore = create<AppState>()(
       setError: (error) => set({ error }),
 
       // Initialize from API
-      initializeFromAPI: async () => {
+      lastSyncedAt: null,
+      initializeFromAPI: async (force = false) => {
         const state = get();
-        if (state.isInitialized) return;
+        if (state.isInitialized && !force) return;
+        if (state.isLoading) return;
 
         set({ isLoading: true, error: null });
 
@@ -140,15 +143,29 @@ export const useStore = create<AppState>()(
           const [vehicleData, chargesData, fuelUpsData, servicesData, settingsData, odometerLogsData] =
             await Promise.all([
               vehicleAPI.get().catch(() => null),
-              chargesAPI.getAll().catch(() => []),
-              fuelUpsAPI.getAll().catch(() => []),
-              servicesAPI.getAll().catch(() => []),
+              chargesAPI.getAll().catch(() => null),
+              fuelUpsAPI.getAll().catch(() => null),
+              servicesAPI.getAll().catch(() => null),
               settingsAPI.get().catch(() => null),
-              odometerAPI.getAll().catch(() => []),
+              odometerAPI.getAll().catch(() => null),
             ]);
 
+          // Sin red (o API caída): conservar lo guardado en el dispositivo.
+          // Antes un fallo se convertía en [] y borraba la copia local.
+          if (
+            !vehicleData && !chargesData && !fuelUpsData &&
+            !servicesData && !settingsData && !odometerLogsData
+          ) {
+            set({
+              error: "Sin conexión. Mostrando los datos guardados en este dispositivo.",
+              isLoading: false,
+              isInitialized: true,
+            });
+            return;
+          }
+
           // Transform API data to match local types
-          const charges: Charge[] = chargesData.map((c) => ({
+          const charges: Charge[] = !chargesData ? state.charges : chargesData.map((c) => ({
             id: c.id,
             vehicleId: c.vehicleId,
             date: c.date.split("T")[0],
@@ -169,7 +186,7 @@ export const useStore = create<AppState>()(
             updatedAt: c.updatedAt,
           }));
 
-          const fuelUps: FuelUp[] = fuelUpsData.map((f) => ({
+          const fuelUps: FuelUp[] = !fuelUpsData ? state.fuelUps : fuelUpsData.map((f) => ({
             id: f.id,
             vehicleId: f.vehicleId,
             date: f.date.split("T")[0],
@@ -183,7 +200,7 @@ export const useStore = create<AppState>()(
             updatedAt: f.updatedAt,
           }));
 
-          const services: Service[] = servicesData.map((s) => ({
+          const services: Service[] = !servicesData ? state.services : servicesData.map((s) => ({
             id: s.id,
             vehicleId: s.vehicleId,
             date: s.date.split("T")[0],
@@ -197,7 +214,7 @@ export const useStore = create<AppState>()(
             updatedAt: s.updatedAt,
           }));
 
-          const odometerLogs: OdometerLog[] = odometerLogsData.map((l: { id: string; vehicleId: string; date: string; odometer: number; batteryLevel?: number; notes?: string; createdAt: string }) => ({
+          const odometerLogs: OdometerLog[] = !odometerLogsData ? state.odometerLogs : odometerLogsData.map((l: { id: string; vehicleId: string; date: string; odometer: number; batteryLevel?: number; notes?: string; createdAt: string }) => ({
             id: l.id,
             vehicleId: l.vehicleId,
             date: l.date.split("T")[0],
@@ -236,13 +253,15 @@ export const useStore = create<AppState>()(
                   odometerStart: vehicleData.odometerStart,
                   currentOdometer: trueCurrentOdometer,
                 }
-              : defaultVehicle,
+              : { ...state.vehicle, currentOdometer: trueCurrentOdometer || state.vehicle.currentOdometer },
             charges,
             fuelUps,
             services,
             odometerLogs,
             settings: settingsData
               ? {
+                  // Lo local-only (paleta, cita, parámetros eco) se conserva
+                  ...state.settings,
                   id: settingsData.id,
                   currency: settingsData.currency,
                   units: settingsData.units as "metric" | "imperial",
@@ -258,9 +277,10 @@ export const useStore = create<AppState>()(
                   co2GridIntensityGkwh: state.settings.co2GridIntensityGkwh ?? 218,
                   evConsumptionKwh100km: state.settings.evConsumptionKwh100km ?? 15.1,
                 }
-              : defaultSettings,
+              : state.settings,
             isInitialized: true,
             isLoading: false,
+            lastSyncedAt: Date.now(),
           });
         } catch (error) {
           console.error("Error initializing from API:", error);
@@ -374,7 +394,7 @@ export const useStore = create<AppState>()(
         set((state) => ({
           charges: state.charges.map((c) =>
             c.id === id
-              ? { ...c, ...chargeUpdate, updatedAt: new Date().toISOString() }
+              ? { ...c, ...chargeUpdate, ...(chargeUpdate.date ? { date: chargeUpdate.date.slice(0, 10) } : {}), updatedAt: new Date().toISOString() }
               : c
           ),
         })),
@@ -385,7 +405,7 @@ export const useStore = create<AppState>()(
           set((state) => ({
             charges: state.charges.map((c) =>
               c.id === id
-                ? { ...c, ...chargeUpdate, updatedAt: new Date().toISOString() }
+                ? { ...c, ...chargeUpdate, ...(chargeUpdate.date ? { date: chargeUpdate.date.slice(0, 10) } : {}), updatedAt: new Date().toISOString() }
                 : c
             ),
             isLoading: false,
@@ -484,7 +504,7 @@ export const useStore = create<AppState>()(
         set((state) => ({
           fuelUps: state.fuelUps.map((f) =>
             f.id === id
-              ? { ...f, ...fuelUpUpdate, updatedAt: new Date().toISOString() }
+              ? { ...f, ...fuelUpUpdate, ...(fuelUpUpdate.date ? { date: fuelUpUpdate.date.slice(0, 10) } : {}), updatedAt: new Date().toISOString() }
               : f
           ),
         })),
@@ -495,7 +515,7 @@ export const useStore = create<AppState>()(
           set((state) => ({
             fuelUps: state.fuelUps.map((f) =>
               f.id === id
-                ? { ...f, ...fuelUpUpdate, updatedAt: new Date().toISOString() }
+                ? { ...f, ...fuelUpUpdate, ...(fuelUpUpdate.date ? { date: fuelUpUpdate.date.slice(0, 10) } : {}), updatedAt: new Date().toISOString() }
                 : f
             ),
             isLoading: false,
@@ -594,7 +614,7 @@ export const useStore = create<AppState>()(
         set((state) => ({
           services: state.services.map((s) =>
             s.id === id
-              ? { ...s, ...serviceUpdate, updatedAt: new Date().toISOString() }
+              ? { ...s, ...serviceUpdate, ...(serviceUpdate.date ? { date: serviceUpdate.date.slice(0, 10) } : {}), updatedAt: new Date().toISOString() }
               : s
           ),
         })),
@@ -605,7 +625,7 @@ export const useStore = create<AppState>()(
           set((state) => ({
             services: state.services.map((s) =>
               s.id === id
-                ? { ...s, ...serviceUpdate, updatedAt: new Date().toISOString() }
+                ? { ...s, ...serviceUpdate, ...(serviceUpdate.date ? { date: serviceUpdate.date.slice(0, 10) } : {}), updatedAt: new Date().toISOString() }
                 : s
             ),
             isLoading: false,
@@ -708,7 +728,7 @@ export const useStore = create<AppState>()(
         set((state) => ({
           trips: state.trips.map((t) =>
             t.id === id
-              ? { ...t, ...tripUpdate, updatedAt: new Date().toISOString() }
+              ? { ...t, ...tripUpdate, ...(tripUpdate.date ? { date: tripUpdate.date.slice(0, 10) } : {}), updatedAt: new Date().toISOString() }
               : t
           ),
         })),
@@ -726,7 +746,18 @@ export const useStore = create<AppState>()(
       updateSettingsAsync: async (settingsUpdate) => {
         set({ isLoading: true, error: null });
         try {
-          await settingsAPI.update(settingsUpdate);
+          // Solo estos campos existen en la base; el resto vive en el dispositivo.
+          const dbKeys = [
+            "currency", "units", "language", "theme", "notificationsEnabled",
+            "electricityRateKwh", "batteryCapacity", "chargingEfficiency",
+          ] as const;
+          const dbUpdate: Record<string, unknown> = {};
+          for (const k of dbKeys) {
+            if (settingsUpdate[k] !== undefined) dbUpdate[k] = settingsUpdate[k];
+          }
+          if (Object.keys(dbUpdate).length > 0) {
+            await settingsAPI.update(dbUpdate as Partial<Settings>);
+          }
           set((state) => ({
             settings: { ...state.settings, ...settingsUpdate },
             isLoading: false,
@@ -791,7 +822,9 @@ export const useStore = create<AppState>()(
     }),
     {
       name: "deepal-s05-storage",
-      version: 4,
+      // Se rehidrata en StoreProvider (evita desajustes de hidratación con SSR)
+      skipHydration: true,
+      version: 5,
       migrate: (persistedState: unknown, fromVersion: number) => {
         const state = persistedState as Record<string, unknown>;
         if (fromVersion < 4) {

@@ -1,81 +1,68 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Space_Grotesk } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { StoreProvider } from "@/components/providers/StoreProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
+import { AppShell } from "@/components/shell/AppShell";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
+// Fuentes autoalojadas (funcionan sin red y no bloquean el render)
+const bricolage = localFont({
+  src: "../../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2",
+  variable: "--font-bricolage",
+  weight: "200 800",
   display: "swap",
-  preload: true,
 });
 
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-space-grotesk",
-  weight: ["400", "500", "600", "700"],
+const interTight = localFont({
+  src: "../../node_modules/@fontsource-variable/inter-tight/files/inter-tight-latin-wght-normal.woff2",
+  variable: "--font-inter-tight",
+  weight: "100 900",
   display: "swap",
-  preload: true,
 });
 
 export const metadata: Metadata = {
-  title: "Electra",
+  title: "Electra · Deepal S05",
   description:
-    "Electra · Deepal S05 REEV — cargas eléctricas, combustible, mantenimiento y eco-métricas",
+    "Electra · Deepal S05 REEV — cargas, gasolina, servicio y lo que cuesta rodar",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
     title: "Electra",
-    startupImage: "/icons/icon.svg",
   },
-  formatDetection: {
-    telephone: false,
-  },
+  formatDetection: { telephone: false },
   icons: {
-    icon: "/favicon.svg",
-    apple: "/apple-touch-icon.svg",
-    shortcut: "/favicon.svg",
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
   },
-  other: {
-    "apple-mobile-web-app-capable": "yes",
-    "mobile-web-app-capable": "yes",
-    "msapplication-tap-highlight": "no",
-  },
+  other: { "mobile-web-app-capable": "yes" },
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#0057CC" },
-    { media: "(prefers-color-scheme: dark)", color: "#0057CC" },
-  ],
+  themeColor: "#f2f4ef",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 5,
-  userScalable: true,
   viewportFit: "cover",
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+}: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="es" suppressHydrationWarning>
-      <head>
-        {/* Space Grotesk is loaded via next/font — this preloads the variable font */}
-        <style>{`
-          :root { --font-display: "Space Grotesk", system-ui, sans-serif; }
-        `}</style>
-      </head>
-      <body
-        className={`${inter.variable} ${spaceGrotesk.variable} antialiased`}
-        style={{ fontFamily: "var(--font-inter, Inter, system-ui, sans-serif)" }}
-      >
+    <html
+      lang="es-PE"
+      data-palette="2"
+      className={`${bricolage.variable} ${interTight.variable}`}
+      suppressHydrationWarning
+    >
+      <body>
         <StoreProvider>
-          <ThemeProvider>{children}</ThemeProvider>
+          <ThemeProvider>
+            <AppShell>{children}</AppShell>
+          </ThemeProvider>
         </StoreProvider>
       </body>
     </html>
