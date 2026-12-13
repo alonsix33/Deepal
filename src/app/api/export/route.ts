@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { FIRST_VEHICLE } from "@/lib/prisma";
 import * as XLSX from "xlsx";
 
 // GET - Export all data to Excel
 export async function GET() {
   try {
     // Fetch all data
-    const vehicle = await prisma.vehicle.findFirst();
+    const vehicle = await prisma.vehicle.findFirst(FIRST_VEHICLE);
     const charges = await prisma.charge.findMany({ orderBy: { date: "desc" } });
     const fuelUps = await prisma.fuelUp.findMany({ orderBy: { date: "desc" } });
     const services = await prisma.service.findMany({ orderBy: { date: "desc" } });

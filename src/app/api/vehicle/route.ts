@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { FIRST_VEHICLE } from "@/lib/prisma";
+import { latestOdometer } from "@/lib/latestOdometer";
 
 // GET - Get or create vehicle
 export async function GET() {
   try {
-    let vehicle = await prisma.vehicle.findFirst();
+    let vehicle = await prisma.vehicle.findFirst(FIRST_VEHICLE);
 
     if (!vehicle) {
       vehicle = await prisma.vehicle.create({
@@ -18,6 +19,15 @@ export async function GET() {
           odometerStart: 0,
           currentOdometer: 0,
         },
+      });
+    }
+
+    // Se corrige solo si quedó atrasado respecto a la última lectura registrada.
+    const latest = await latestOdometer();
+    if (latest !== null && latest !== vehicle.currentOdometer) {
+      vehicle = await prisma.vehicle.update({
+        where: { id: vehicle.id },
+        data: { currentOdometer: latest },
       });
     }
 
@@ -35,7 +45,7 @@ export async function GET() {
 export async function PATCH(request: NextRequest) {
   try {
     const data = await request.json();
-    let vehicle = await prisma.vehicle.findFirst();
+    let vehicle = await prisma.vehicle.findFirst(FIRST_VEHICLE);
 
     if (!vehicle) {
       vehicle = await prisma.vehicle.create({ data });
