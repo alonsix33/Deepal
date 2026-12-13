@@ -123,12 +123,14 @@ export function computeMonthlySavings(
       });
       months[yearMonth] = { month: label, savings: 0, co2Avoided: 0 };
     }
-    const kwhNet = c.kwhCharged * chargingEfficiency;
+    // Igual que en computeEcoMetrics: kwhCharged ya es neto; la red se deriva dividiendo.
+    const kwhNet = c.kwhCharged;
+    const kwhGrid = chargingEfficiency > 0 ? c.kwhCharged / chargingEfficiency : c.kwhCharged;
     const estKm = evConsumptionKwh100km > 0 ? kwhNet / (evConsumptionKwh100km / 100) : 0;
     const gasCost = estKm * (gasolineRefConsumptionL100km / 100) * effectiveGasolinePricePEN;
     months[yearMonth].savings += gasCost - c.totalCost;
 
-    const co2Grid = c.kwhCharged * (co2GridIntensityGkwh / 1000);
+    const co2Grid = kwhGrid * (co2GridIntensityGkwh / 1000);
     const co2Gas = estKm * (gasolineRefConsumptionL100km / 100) * 2.31;
     months[yearMonth].co2Avoided += Math.max(0, co2Gas - co2Grid);
   });
