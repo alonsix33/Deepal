@@ -4,7 +4,7 @@ import { LightningIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { Fit, ProjectionBar, TopBar } from "@/components/ui/kit";
 import { RollingNumber } from "@/components/ui/RollingNumber";
-import { daysBetween, num } from "@/lib/format";
+import { daysBetween, num, longDate } from "@/lib/format";
 import { Latest, QuickActions, SavedSpentTiles, serviceSentence, type Car } from "./shared";
 
 /** Home B del handoff: "Estado del auto". */
@@ -17,7 +17,7 @@ export function HomeClasico({ car, onOdometer }: { car: Car; onOdometer: () => v
         className="on-brand safe-top bg-brand text-white"
         style={{ borderRadius: "0 0 40px 40px", paddingInline: "var(--gutter)", paddingBottom: "var(--pad-hero)" }}
       >
-        <TopBar onBrand />
+        <TopBar onBrand label={longDate(car.today)} />
         <button
           type="button"
           onClick={onOdometer}

@@ -20,7 +20,10 @@ export function useCar() {
   return useMemo(() => {
     const totals = computeTotals(vehicle, charges, fuelUps, services);
     const eco = computeEcoMetrics(charges, fuelUps, settings);
-    const projection = computeServiceProjection(vehicle, charges, fuelUps, services, odometerLogs);
+    const today = todayLocalISO();
+    const projection = computeServiceProjection(
+      vehicle, charges, fuelUps, services, odometerLogs, today, settings.serviceTolerancePct ?? 10
+    );
     return {
       vehicle,
       charges,
@@ -31,7 +34,7 @@ export function useCar() {
       totals,
       eco,
       projection,
-      today: todayLocalISO(),
+      today,
       // Días desde el último registro de carga (dato real, no estimado)
       lastChargeDate: charges.reduce<string | null>((m, c) => (!m || c.date > m ? c.date : m), null),
       ready: isInitialized,

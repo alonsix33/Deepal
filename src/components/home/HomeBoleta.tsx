@@ -3,7 +3,7 @@
 import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { Fit, TopBar } from "@/components/ui/kit";
 import { RollingNumber } from "@/components/ui/RollingNumber";
-import { num, soles } from "@/lib/format";
+import { num, soles, longDate } from "@/lib/format";
 import { Latest, QuickActions, ServiceRow, type Car } from "./shared";
 
 function Line({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
@@ -27,7 +27,7 @@ export function HomeBoleta({ car, onOdometer }: { car: Car; onOdometer: () => vo
 
   return (
     <main className="screen safe-top" style={{ paddingBottom: "var(--nav-space)" }}>
-      <TopBar />
+      <TopBar label={longDate(car.today)} />
 
       <div className="kv pt-2">
         <p className="t-label">Cada kilómetro te cuesta</p>

@@ -35,9 +35,7 @@ export function FuelForm({ fuelUp }: { fuelUp?: FuelUp }) {
   const manual = useRef<Key[]>(editing ? ["gallons", "cost"] : []);
   const [autoKey, setAutoKey] = useState<Key | null>(editing ? "price" : null);
   const [date, setDate] = useState(fuelUp?.date ?? todayLocalISO());
-  const [odometer, setOdometer] = useState(
-    fuelUp ? String(fuelUp.odometer) : vehicle.currentOdometer ? String(vehicle.currentOdometer) : ""
-  );
+  const [odometer, setOdometer] = useState(fuelUp?.odometer ? String(fuelUp.odometer) : "");
   const [station, setStation] = useState(fuelUp?.location ?? "");
   const [notes, setNotes] = useState(fuelUp?.notes ?? "");
   const [saving, setSaving] = useState(false);
@@ -73,7 +71,11 @@ export function FuelForm({ fuelUp }: { fuelUp?: FuelUp }) {
     if (cost <= 0) errs.cost = "¿Cuánto pagaste?";
     if (gallons <= 0) errs.gallons = "¿Cuántos galones?";
     const odo = parseInt(odometer, 10) || 0;
-    if (odo <= 0) errs.odometer = "Falta el odómetro";
+    // Odómetro opcional: vacío = no se anota lectura (anotar el valor anterior con fecha nueva
+    // le diría a la proyección que el auto no se movió).
+    if (odo > 0 && date >= todayLocalISO() && odo < vehicle.currentOdometer) {
+      errs.odometer = `Menor que el último (${num(vehicle.currentOdometer)})`;
+    }
     setErrors(errs);
     if (Object.keys(errs).length) return revealFirstError();
 
@@ -194,11 +196,13 @@ export function FuelForm({ fuelUp }: { fuelUp?: FuelUp }) {
 
       <div className="flex gap-3">
         <Field kind="date" label="Fecha" value={date} onChange={setDate} required />
-        <Field
+<Field
           kind="integer"
           label="Odómetro (km)"
           value={odometer}
           onChange={setOdometer}
+          placeholder={vehicle.currentOdometer ? num(vehicle.currentOdometer) : "Opcional"}
+          hint="Opcional"
           error={errors.odometer}
         />
       </div>

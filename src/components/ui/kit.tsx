@@ -14,17 +14,33 @@ export function cx(...parts: Array<string | false | null | undefined>): string {
 }
 
 // ─── Encabezados ───
-export function TopBar({ onBrand = false }: { onBrand?: boolean }) {
+/**
+ * Barra superior. A la izquierda va algo que informa: el título de la pantalla
+ * o, en Inicio, la fecha de hoy. Nunca el nombre del auto: el dueño ya lo sabe.
+ */
+export function TopBar({
+  onBrand = false,
+  title,
+  label,
+}: {
+  onBrand?: boolean;
+  title?: string;
+  label?: string;
+}) {
   return (
-    <header className="flex h-11 items-center justify-between">
-      <span className="display text-xl" style={{ letterSpacing: "-0.02em" }}>
-        Deepal S05
-      </span>
+    <header className="flex min-h-11 items-center justify-between gap-3">
+      {title ? (
+        <h1 className="t-title min-w-0 truncate">{title}</h1>
+      ) : (
+        <span className="t-label min-w-0 truncate first-letter:uppercase" style={onBrand ? { color: "var(--tint)" } : undefined}>
+          {label}
+        </span>
+      )}
       <Link
         href="/settings"
         aria-label="Ajustes"
         className={cx(
-          "pressable flex h-11 w-11 items-center justify-center rounded-full",
+          "pressable flex h-11 w-11 shrink-0 items-center justify-center rounded-full",
           onBrand ? "bg-brand-dark text-white" : "bg-surface text-ink"
         )}
       >
@@ -49,11 +65,8 @@ export function Screen({
       className="screen safe-top"
       style={{ paddingBottom: "var(--nav-space)" }}
     >
-      <TopBar />
-      <div className="flex items-end justify-between gap-3 pt-2">
-        <h1 className="t-title">{title}</h1>
-        {action}
-      </div>
+      <TopBar title={title} />
+      {action}
       {children}
     </main>
   );
@@ -462,7 +475,7 @@ export function Field({
   return (
     <div
       className={cx(
-        "flex min-w-0 flex-1 flex-col bg-surface outline-2 -outline-offset-2 transition-[outline-color] focus-within:outline-brand",
+        "flex min-w-0 flex-1 flex-col bg-surface outline-2 -outline-offset-2 transition-[outline-color] field-focus",
         big ? "rounded-[28px] p-[18px]" : "rounded-[20px] px-[18px] py-3",
         error ? "outline-danger-line" : "outline-transparent"
       )}
@@ -611,13 +624,15 @@ export function Sheet({
               if (info.offset.y > 110 || info.velocity.y > 600) onClose();
             }}
           >
+            {/* Toda la cabecera (asa y título) sirve para arrastrar hacia abajo y cerrar. */}
             <div
-              className="-mx-5 -mt-3 flex cursor-grab touch-none justify-center pt-3 pb-4"
+              className="-mx-5 -mt-3 cursor-grab touch-none px-5 pt-3 select-none"
+              style={{ paddingBottom: "var(--stack)" }}
               onPointerDown={(e) => controls.start(e)}
             >
-              <span className="h-1.5 w-11 rounded-full bg-track" />
+              <span className="mx-auto mb-4 block h-1.5 w-11 rounded-full bg-track" />
+              <h2 className="display text-[28px]" style={{ lineHeight: 1.15 }}>{title}</h2>
             </div>
-            <h2 className="display text-[28px]" style={{ lineHeight: 1.15, marginBottom: "var(--stack)" }}>{title}</h2>
             {children}
           </motion.div>
         </div>
@@ -702,7 +717,7 @@ export function Picker({
       <Sheet open={open} onClose={close} title={title ?? label}>
         {searchable && (
           <form
-            className="mb-3 flex items-center gap-2.5 rounded-[20px] bg-surface px-4 outline-2 -outline-offset-2 outline-transparent focus-within:outline-brand"
+            className="mb-3 flex items-center gap-2.5 rounded-[20px] bg-surface px-4 outline-2 -outline-offset-2 outline-transparent field-focus"
             style={{ outlineStyle: "solid" }}
             onSubmit={(e) => {
               e.preventDefault();
@@ -720,7 +735,6 @@ export function Picker({
               autoCapitalize="sentences"
               enterKeyHint="done"
               className="h-[52px] w-full min-w-0 border-0 bg-transparent text-[17px]"
-              style={{ outline: "none" }}
             />
           </form>
         )}

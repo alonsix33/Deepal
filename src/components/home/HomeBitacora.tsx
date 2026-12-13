@@ -43,11 +43,10 @@ export function HomeBitacora({ car, onOdometer }: { car: Car; onOdometer: () => 
 
   return (
     <main className="screen safe-top" style={{ paddingBottom: "var(--nav-space)" }}>
-      <TopBar />
+      <TopBar label={longDate(car.today)} />
 
       <section style={{ paddingBlock: "var(--gap-block)" }}>
-        <p className="t-label first-letter:uppercase">{longDate(today)}</p>
-        <h1 className="display mt-4" style={{ fontSize: "clamp(32px, 9.6vw, 40px)", lineHeight: 1.12, letterSpacing: "-0.035em", textWrap: "balance" }}>
+        <h1 className="display" style={{ fontSize: "clamp(32px, 9.6vw, 40px)", lineHeight: 1.12, letterSpacing: "-0.035em", textWrap: "balance" }}>
           {week.km != null && week.km > 0 ? (
             <>
               En 7 días rodaste <Mark>{num(week.km)} km</Mark>{" "}

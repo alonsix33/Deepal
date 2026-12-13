@@ -1,72 +1,144 @@
 import type { Charge, FuelUp, OdometerLog, Service, Vehicle } from "@/types";
 
+/**
+ * Proyección del próximo servicio.
+ *
+ * Modelo: ritmo = km recientes ÷ días recientes, donde cada tramo entre dos
+ * lecturas pesa menos cuanto más antiguo es (a los 45 días pesa la mitad).
+ *
+ * Por qué así (y no el promedio móvil por lectura que había antes):
+ * - Un tramo de 1 día y otro de 30 ya no pesan igual: cada uno pesa por lo que duró.
+ * - Dos lecturas el mismo día ya no pierden km: se toma la mayor del día.
+ * - La fecha se cuenta desde la última lectura, no desde hoy: si llevas diez días
+ *   sin anotar, el auto igual rodó esos diez días.
+ *
+ * Todas las fechas son "YYYY-MM-DD" (hora local), nunca objetos Date hacia afuera.
+ */
+
+export interface Reading {
+  date: string;
+  odometer: number;
+}
+
+export interface ServiceWindow {
+  /** Kilometraje del servicio (5,000, 10,000…) */
+  km: number;
+  /** Desde y hasta qué km lo acepta la garantía (± margen) */
+  fromKm: number;
+  toKm: number;
+  /** Día proyectado para cada uno; null si no hay ritmo o cae a más de 3 años */
+  opens: string | null;
+  target: string | null;
+  closes: string | null;
+  /** Rango probable del día objetivo según qué tan parejo ruedas */
+  targetEarly: string | null;
+  targetLate: string | null;
+  /** before: aún no entras al margen · open: ya puedes ir · late: te pasaste */
+  status: "before" | "open" | "late";
+  done: boolean;
+}
+
 export interface ServiceProjection {
   nextServiceKm: number;
   kmRemaining: number;
+  /** km por día (se conserva el nombre por compatibilidad) */
   kmPerDayEwma: number;
-  kmPerDayP25: number;
-  kmPerDayP75: number;
-  expectedDate: Date | null;
-  earlyDate: Date | null;
-  lateDate: Date | null;
+  kmPerDayLow: number;
+  kmPerDayHigh: number;
+  /** Día proyectado en que llegas al km del próximo servicio */
+  expectedDate: string | null;
+  next: ServiceWindow | null;
+  windows: ServiceWindow[];
+  lastReading: Reading | null;
+  /** Días desde la última lectura y odómetro estimado hoy */
+  daysSinceReading: number;
+  estimatedOdometer: number;
+  tolerancePct: number;
   confidence: "high" | "medium" | "low" | "none";
   dataPoints: number;
   windowDays: number;
   isOverdue: boolean;
 }
 
-interface OdometerEvent {
-  date: Date;
-  odometer: number;
-}
+const HALF_LIFE_DAYS = 45;
+const MAX_PROJECTION_DAYS = 365 * 3;
+const DAY = 86_400_000;
 
-const EWMA_ALPHA = 0.35;
-const MAX_PROJECTION_DAYS = 730;
-
-// Option B schedule: 5k → 10k → 20k → 30k → 40k → ...
-export function getNextServiceMilestone(currentOdometer: number): number {
-  if (currentOdometer < 5_000) return 5_000;
-  if (currentOdometer < 10_000) return 10_000;
-  return Math.ceil((currentOdometer + 1) / 10_000) * 10_000;
-}
-
+/** Plan: 5,000 → 10,000 → 20,000 → 30,000 → … */
 export function getAllServiceMilestones(upToKm: number): number[] {
   const milestones = [5_000, 10_000];
-  let next = 20_000;
-  while (next <= upToKm) {
-    milestones.push(next);
-    next += 10_000;
-  }
+  for (let next = 20_000; next <= upToKm; next += 10_000) milestones.push(next);
   return milestones;
 }
 
-function percentile(arr: number[], p: number): number {
-  if (arr.length === 0) return 0;
-  const sorted = [...arr].sort((a, b) => a - b);
-  const idx = (p / 100) * (sorted.length - 1);
-  const lo = Math.floor(idx);
-  const hi = Math.ceil(idx);
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
-}
+const toDay = (iso: string) => {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / DAY);
+};
+const fromDay = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
 
-function applyEwma(rates: number[], alpha: number): number {
-  if (rates.length === 0) return 0;
-  // Apply oldest → newest; recent values get more weight
-  let ewma = rates[0];
-  for (let i = 1; i < rates.length; i++) {
-    ewma = alpha * rates[i] + (1 - alpha) * ewma;
+/** Una lectura por día (la mayor) y siempre creciente: descarta errores de tipeo hacia abajo. */
+export function cleanReadings(raw: Reading[]): Array<{ day: number; odometer: number }> {
+  const byDay = new Map<number, number>();
+  for (const r of raw) {
+    if (!r.date || !(r.odometer >= 0)) continue;
+    const day = toDay(r.date);
+    byDay.set(day, Math.max(byDay.get(day) ?? 0, r.odometer));
   }
-  return ewma;
+  const out: Array<{ day: number; odometer: number }> = [];
+  for (const [day, odometer] of [...byDay].sort((a, b) => a[0] - b[0])) {
+    if (out.length === 0 || odometer >= out[out.length - 1].odometer) out.push({ day, odometer });
+  }
+  return out;
 }
 
-function addDays(base: Date, days: number): Date {
-  const d = new Date(base);
-  d.setDate(d.getDate() + Math.round(days));
-  return d;
+/** Ritmo con decaimiento: Σ(peso × km) ÷ Σ(peso × días). */
+export function decayedRate(points: Array<{ day: number; odometer: number }>, halfLife = HALF_LIFE_DAYS): number {
+  if (points.length < 2) return 0;
+  const end = points[points.length - 1].day;
+  let km = 0;
+  let days = 0;
+  for (let i = 1; i < points.length; i++) {
+    const span = points[i].day - points[i - 1].day;
+    if (span <= 0) continue;
+    const age = end - (points[i].day + points[i - 1].day) / 2;
+    const w = Math.pow(0.5, age / halfLife);
+    km += w * (points[i].odometer - points[i - 1].odometer);
+    days += w * span;
+  }
+  return days > 0 ? km / days : 0;
 }
 
-export function formatProjectionDate(date: Date): string {
-  return date.toLocaleDateString("es-PE", { month: "short", year: "numeric" });
+/** Odómetro interpolado en un día cualquiera dentro del historial. */
+function odometerAt(points: Array<{ day: number; odometer: number }>, day: number): number {
+  if (day <= points[0].day) return points[0].odometer;
+  for (let i = 1; i < points.length; i++) {
+    if (day <= points[i].day) {
+      const a = points[i - 1];
+      const b = points[i];
+      return a.odometer + ((b.odometer - a.odometer) * (day - a.day)) / (b.day - a.day);
+    }
+  }
+  return points[points.length - 1].odometer;
+}
+
+/** Qué tan parejo ruedas: ritmo de cada una de las últimas semanas (cuartiles). */
+function weeklySpread(points: Array<{ day: number; odometer: number }>, rate: number): [number, number] {
+  const end = points[points.length - 1].day;
+  const weeks = Math.min(12, Math.floor((end - points[0].day) / 7));
+  if (weeks < 4) return [rate * 0.75, rate * 1.25];
+  const rates: number[] = [];
+  for (let w = 0; w < weeks; w++) {
+    rates.push((odometerAt(points, end - 7 * w) - odometerAt(points, end - 7 * (w + 1))) / 7);
+  }
+  rates.sort((a, b) => a - b);
+  const q = (p: number) => {
+    const idx = p * (rates.length - 1);
+    const lo = Math.floor(idx);
+    return rates[lo] + (rates[Math.ceil(idx)] - rates[lo]) * (idx - lo);
+  };
+  // El rango siempre contiene al ritmo central.
+  return [Math.min(q(0.25), rate), Math.max(q(0.75), rate)];
 }
 
 export function computeServiceProjection(
@@ -74,125 +146,88 @@ export function computeServiceProjection(
   charges: Charge[],
   fuelUps: FuelUp[],
   services: Service[],
-  odometerLogs?: OdometerLog[]
+  odometerLogs: OdometerLog[] = [],
+  today: string = new Date().toISOString().slice(0, 10),
+  tolerancePct = 10
 ): ServiceProjection {
+  const raw: Reading[] = [
+    ...charges.filter((c) => (c.odometerEnd ?? 0) > 0).map((c) => ({ date: c.date, odometer: c.odometerEnd! })),
+    ...fuelUps.filter((f) => f.odometer > 0).map((f) => ({ date: f.date, odometer: f.odometer })),
+    ...services.filter((s) => s.odometer > 0).map((s) => ({ date: s.date, odometer: s.odometer })),
+    ...odometerLogs.filter((l) => l.odometer > 0).map((l) => ({ date: l.date, odometer: l.odometer })),
+  ];
+  if (vehicle.purchaseDate && vehicle.odometerStart >= 0) {
+    raw.push({ date: vehicle.purchaseDate, odometer: vehicle.odometerStart });
+  }
+  const points = cleanReadings(raw);
   const current = vehicle.currentOdometer;
-  const nextServiceKm = getNextServiceMilestone(current);
-  const kmRemaining = Math.max(0, nextServiceKm - current);
-  const isOverdue = current >= nextServiceKm;
+  const tol = Math.max(0, tolerancePct) / 100;
+  const todayDay = toDay(today);
 
-  // Collect all (date, odometer) pairs — charges are primary source
-  const events: OdometerEvent[] = [];
+  const rate = decayedRate(points);
+  const [low, high] = rate > 0 ? weeklySpread(points, rate) : [0, 0];
+  const last = points.length ? points[points.length - 1] : null;
+  // Si el odómetro del vehículo va por delante de la última lectura fechada, se ancla en hoy.
+  const anchor = last && last.odometer >= current ? last : { day: todayDay, odometer: current };
 
-  for (const c of charges) {
-    if (c.odometerEnd != null && c.odometerEnd > 0) {
-      events.push({ date: new Date(c.date), odometer: c.odometerEnd });
-    }
-  }
-  for (const f of fuelUps) {
-    if (f.odometer > 0) {
-      events.push({ date: new Date(f.date), odometer: f.odometer });
-    }
-  }
-  for (const s of services) {
-    if (s.odometer > 0) {
-      events.push({ date: new Date(s.date), odometer: s.odometer });
-    }
-  }
-  if (odometerLogs) {
-    for (const l of odometerLogs) {
-      if (l.odometer > 0) {
-        events.push({ date: new Date(l.date), odometer: l.odometer });
-      }
-    }
-  }
-
-  // Add vehicle start as initial anchor
-  if (vehicle.odometerStart >= 0) {
-    events.push({
-      date: new Date(vehicle.purchaseDate),
-      odometer: vehicle.odometerStart,
-    });
-  }
-
-  // Sort chronologically, deduplicate same-date same-odometer
-  events.sort((a, b) => a.date.getTime() - b.date.getTime());
-  const unique = events.filter(
-    (e, i) =>
-      i === 0 ||
-      e.date.getTime() !== events[i - 1].date.getTime() ||
-      e.odometer !== events[i - 1].odometer
-  );
-
-  const none: ServiceProjection = {
-    nextServiceKm,
-    kmRemaining,
-    kmPerDayEwma: 0,
-    kmPerDayP25: 0,
-    kmPerDayP75: 0,
-    expectedDate: null,
-    earlyDate: null,
-    lateDate: null,
-    confidence: "none",
-    dataPoints: unique.length,
-    windowDays: 0,
-    isOverdue,
-  };
-
-  if (unique.length < 2) return none;
-
-  // Compute km/day rates between consecutive events
-  const rates: number[] = [];
-  for (let i = 1; i < unique.length; i++) {
-    const days =
-      (unique[i].date.getTime() - unique[i - 1].date.getTime()) / 86_400_000;
-    const km = unique[i].odometer - unique[i - 1].odometer;
-    if (days > 0 && km >= 0) {
-      rates.push(km / days);
-    }
-  }
-
-  if (rates.length === 0) return none;
-
-  const now = new Date();
-  const windowDays =
-    (unique[unique.length - 1].date.getTime() - unique[0].date.getTime()) /
-    86_400_000;
-
-  // Confidence: based on density of recent data
-  const ms60 = now.getTime() - 60 * 86_400_000;
-  const ms90 = now.getTime() - 90 * 86_400_000;
-  const recent60 = unique.filter((e) => e.date.getTime() >= ms60).length;
-  const recent90 = unique.filter((e) => e.date.getTime() >= ms90).length;
-
-  let confidence: ServiceProjection["confidence"];
-  if (recent60 >= 5) confidence = "high";
-  else if (recent90 >= 3 || unique.length >= 6) confidence = "medium";
-  else confidence = "low";
-
-  const ewmaRate = applyEwma(rates, EWMA_ALPHA);
-  const p25 = percentile(rates, 25);
-  const p75 = percentile(rates, 75);
-
-  const toDate = (rate: number): Date | null => {
-    if (rate <= 0 || kmRemaining === 0) return null;
-    const days = kmRemaining / rate;
+  const dateFor = (km: number, r: number): string | null => {
+    if (r <= 0) return null;
+    if (km <= anchor.odometer) return fromDay(Math.min(anchor.day, todayDay));
+    const days = (km - anchor.odometer) / r;
     if (days > MAX_PROJECTION_DAYS) return null;
-    return addDays(now, days);
+    // Nunca una fecha pasada para algo que aún no ocurre.
+    return fromDay(Math.max(todayDay, anchor.day + Math.round(days)));
   };
+
+  const isDone = (m: number) =>
+    services.some(
+      (s) =>
+        Math.abs(s.odometer - m) <= Math.max(m * tol, 500) ||
+        s.serviceType.includes(`(${m.toLocaleString("en-US")} km)`)
+    );
+
+  const windows: ServiceWindow[] = getAllServiceMilestones(Math.max(30_000, current + 20_000)).map((km) => {
+    const fromKm = Math.round(km * (1 - tol));
+    const toKm = Math.round(km * (1 + tol));
+    return {
+      km,
+      fromKm,
+      toKm,
+      opens: dateFor(fromKm, rate),
+      target: dateFor(km, rate),
+      closes: dateFor(toKm, rate),
+      targetEarly: dateFor(km, high),
+      targetLate: dateFor(km, low),
+      status: current > toKm ? "late" : current >= fromKm ? "open" : "before",
+      done: isDone(km),
+    };
+  });
+
+  const next = windows.find((w) => !w.done) ?? null;
+  const nextServiceKm = next?.km ?? windows[windows.length - 1].km;
+  const daysSinceReading = last ? Math.max(0, todayDay - last.day) : 0;
+
+  const recent60 = points.filter((p) => todayDay - p.day <= 60).length;
+  const span = points.length >= 2 ? points[points.length - 1].day - points[0].day : 0;
+  const confidence: ServiceProjection["confidence"] =
+    rate <= 0 ? "none" : recent60 >= 5 && span >= 28 ? "high" : recent60 >= 2 && span >= 14 ? "medium" : "low";
 
   return {
     nextServiceKm,
-    kmRemaining,
-    kmPerDayEwma: Math.round(ewmaRate * 10) / 10,
-    kmPerDayP25: Math.round(p25 * 10) / 10,
-    kmPerDayP75: Math.round(p75 * 10) / 10,
-    expectedDate: toDate(ewmaRate),
-    earlyDate: toDate(p75),
-    lateDate: toDate(p25),
+    kmRemaining: Math.max(0, nextServiceKm - current),
+    kmPerDayEwma: Math.round(rate * 10) / 10,
+    kmPerDayLow: Math.round(low * 10) / 10,
+    kmPerDayHigh: Math.round(high * 10) / 10,
+    expectedDate: next?.target ?? null,
+    next,
+    windows,
+    lastReading: last ? { date: fromDay(last.day), odometer: last.odometer } : null,
+    daysSinceReading,
+    estimatedOdometer: Math.round(anchor.odometer + rate * Math.max(0, todayDay - anchor.day)),
+    tolerancePct,
     confidence,
-    dataPoints: unique.length,
-    windowDays: Math.round(windowDays),
-    isOverdue,
+    dataPoints: points.length,
+    windowDays: span,
+    isOverdue: next ? next.status === "late" : false,
   };
 }

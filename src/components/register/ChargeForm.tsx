@@ -117,7 +117,12 @@ export function ChargeForm({ charge }: { charge?: Charge }) {
     if (kwh <= 0) errs.battery = "La batería tiene que haber subido";
     if (!placeName) errs.place = "Escribe el nombre del lugar";
     if (!isHome && paidParking && parkingCost <= 0) errs.parking = "¿Cuánto pagaste?";
-    const odo = parseInt(odometer, 10) || undefined;
+    const odo = parseInt(odometer, 10) || 0;
+    // Odómetro opcional: vacío = no se anota lectura (anotar el valor anterior con fecha nueva
+    // le diría a la proyección que el auto no se movió).
+    if (odo > 0 && date >= todayLocalISO() && odo < vehicle.currentOdometer) {
+      errs.odometer = `Menor que el último (${num(vehicle.currentOdometer)})`;
+    }
     setErrors(errs);
     if (Object.keys(errs).length) return revealFirstError();
 
@@ -132,7 +137,7 @@ export function ChargeForm({ charge }: { charge?: Charge }) {
       parkingCostPEN: parkingCost,
       totalCost: total,
       kwhRate: isDC && !isFree ? parseDecimal(rate) || undefined : undefined,
-      odometerEnd: odo,
+      odometerEnd: odo || undefined,
       durationMinutes: parseInt(duration, 10) || undefined,
       notes: notes.trim() || undefined,
     };
@@ -295,12 +300,14 @@ export function ChargeForm({ charge }: { charge?: Charge }) {
 
       <div className="flex gap-3">
         <Field kind="date" label="Fecha" value={date} onChange={setDate} required />
-        <Field
+<Field
           kind="integer"
           label="Odómetro (km)"
           value={odometer}
           onChange={setOdometer}
-          placeholder={num(vehicle.currentOdometer)}
+          placeholder={vehicle.currentOdometer ? num(vehicle.currentOdometer) : "Opcional"}
+          hint="Opcional"
+          error={errors.odometer}
         />
       </div>
       <div className="flex gap-3">

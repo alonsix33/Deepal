@@ -123,9 +123,27 @@ export function monthHeading(yearMonth: string): string {
   return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${y}`;
 }
 
-/** "febrero de 2027" a partir de un Date local. */
-export function monthYear(d: Date): string {
-  return `${MONTHS[d.getMonth()]} de ${d.getFullYear()}`;
+/** "9 de enero", con el año si no es el actual. */
+export function dayMonth(date: string, todayISO: string): string {
+  const { y, m, d } = ymd(date);
+  return `${d} de ${monthName(m)}${y === ymd(todayISO).y ? "" : ` de ${y}`}`;
+}
+
+/** "sábado 9 de enero", con el año si no es el actual. */
+export function fullDate(date: string, todayISO: string): string {
+  return `${WEEKDAYS[localDate(date).getDay()]} ${dayMonth(date, todayISO)}`;
+}
+
+/** "lun 18 ene", con el año si no es el actual. Para filas donde la fecha no debe partirse. */
+export function compactDate(date: string, todayISO: string): string {
+  return `${WEEKDAYS[localDate(date).getDay()].slice(0, 3)} ${shortDate(date, todayISO)}`;
+}
+
+/** Lunes de la semana de una fecha. */
+export function mondayOf(date: string): string {
+  const d = localDate(date);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return toISODate(d);
 }
 
 /** Fecha que se envía a la API: mediodía UTC, inmune a la zona del servidor. */

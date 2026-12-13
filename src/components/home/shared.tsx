@@ -5,7 +5,8 @@ import { CalendarCheckIcon, CaretRightIcon, GasPumpIcon, PlusIcon, WrenchIcon } 
 import { useCar } from "@/lib/useCar";
 import { IconCircle, Money, Row, SectionTitle, buttonClass, cx } from "@/components/ui/kit";
 import { RecordRow, mergeRecords } from "@/components/RecordRow";
-import { daysBetween, longDate, monthYear, num, soles } from "@/lib/format";
+import { daysBetween, soles } from "@/lib/format";
+import { serviceAdvice } from "@/lib/serviceAdvice";
 
 export type Car = ReturnType<typeof useCar>;
 
@@ -22,7 +23,7 @@ export function QuickActions({ onBrand = false }: { onBrand?: boolean }) {
         aria-label="Registrar gasolina"
         className={cx(
           "pressable flex h-14 w-14 shrink-0 items-center justify-center rounded-full",
-          onBrand ? "bg-brand-dark text-white" : "bg-brand text-white"
+          onBrand ? "bg-brand-dark text-white" : "bg-tint text-tint-text"
         )}
       >
         <GasPumpIcon size={24} />
@@ -37,36 +38,25 @@ export function appointmentInfo(car: Car) {
   return appt && days != null && days >= 0 ? { appt, days } : null;
 }
 
-/** Una frase sobre el servicio: cita si existe; si no, proyección. */
+/** Una frase sobre el servicio: la cita si existe; si no, la recomendación. */
 export function serviceSentence(car: Car): string {
-  const a = appointmentInfo(car);
-  const p = car.projection;
-  if (a) {
-    const when = a.days === 0 ? "hoy" : a.days === 1 ? "mañana" : `el ${longDate(a.appt.date)}`;
-    return `Cita ${when}${a.appt.time ? `, ${a.appt.time}` : ""}${a.appt.place ? ` en ${a.appt.place}` : ""}.`;
-  }
-  if (p.isOverdue) return "Ya llegaste al kilometraje del servicio. Toca agendarlo.";
-  if (p.expectedDate) return `Al ritmo actual llegas hacia ${monthYear(p.expectedDate)}.`;
-  return "Con un par de lecturas más del odómetro te proyecto la fecha.";
+  const adv = serviceAdvice(car.projection, car.settings.serviceAppointment, car.today);
+  return appointmentInfo(car) ? `${adv.headline}. ${adv.detail}` : adv.detail || adv.headline;
 }
 
 export function ServiceRow({ car }: { car: Car }) {
   const a = appointmentInfo(car);
-  const p = car.projection;
+  const adv = serviceAdvice(car.projection, car.settings.serviceAppointment, car.today);
   return (
     <Row
       href="/maintenance"
       icon={
-        <IconCircle tone={p.isOverdue ? "danger" : a ? "tint" : "warn"}>
+        <IconCircle tone={adv.tone === "info" ? "tint" : adv.tone}>
           {a ? <CalendarCheckIcon size={24} weight="fill" /> : <WrenchIcon size={24} weight="fill" />}
         </IconCircle>
       }
-      title={
-        p.isOverdue
-          ? `Servicio de ${num(p.nextServiceKm)} km pendiente`
-          : `Faltan ${num(p.kmRemaining)} km para el servicio`
-      }
-      subtitle={serviceSentence(car)}
+      title={adv.headline}
+      subtitle={adv.brief}
       trailing={<CaretRightIcon size={16} weight="bold" className="shrink-0 text-muted" />}
     />
   );

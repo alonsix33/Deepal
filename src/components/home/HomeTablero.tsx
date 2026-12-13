@@ -3,7 +3,7 @@
 import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { Fit, TopBar } from "@/components/ui/kit";
 import { RollingNumber } from "@/components/ui/RollingNumber";
-import { daysBetween, num, soles } from "@/lib/format";
+import { daysBetween, num, soles, longDate } from "@/lib/format";
 import { Latest, QuickActions, SavedSpentTiles, ServiceRow, type Car } from "./shared";
 
 // Arco de 240°: de 150° a 390° (sentido horario)
@@ -38,7 +38,7 @@ export function HomeTablero({ car, onOdometer }: { car: Car; onOdometer: () => v
 
   return (
     <main className="screen safe-top" style={{ paddingBottom: "var(--nav-space)" }}>
-      <TopBar />
+      <TopBar label={longDate(car.today)} />
 
       <section className="on-brand card-brand" style={{ borderRadius: "var(--r-hero)", padding: "var(--pad-hero)" }}>
         <button

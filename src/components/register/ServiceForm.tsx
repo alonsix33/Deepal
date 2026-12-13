@@ -7,7 +7,7 @@ import { useStore } from "@/store/useStore";
 import { SERVICE_TYPES, type Service } from "@/types";
 import { Button, Field, Picker, Sheet, SubScreen, type PickerOption } from "@/components/ui/kit";
 import { shortDate } from "@/lib/format";
-import { apiDate, parseDecimal, soles } from "@/lib/format";
+import { apiDate, num, parseDecimal, soles } from "@/lib/format";
 import { todayLocalISO } from "@/lib/utils";
 import { revealFirstError, toast } from "@/lib/toast";
 
@@ -42,9 +42,7 @@ export function ServiceForm({ service }: { service?: Service }) {
   const [type, setType] = useState(service ? service.serviceType : suggested);
   const [cost, setCost] = useState(service ? String(service.costPEN) : "");
   const [date, setDate] = useState(service?.date ?? todayLocalISO());
-  const [odometer, setOdometer] = useState(
-    service ? String(service.odometer) : vehicle.currentOdometer ? String(vehicle.currentOdometer) : ""
-  );
+  const [odometer, setOdometer] = useState(service?.odometer ? String(service.odometer) : "");
   const [provider, setProvider] = useState(service?.provider ?? "");
   const [notes, setNotes] = useState(service?.notes ?? "");
   const [saving, setSaving] = useState(false);
@@ -57,7 +55,11 @@ export function ServiceForm({ service }: { service?: Service }) {
     const errs: Record<string, string> = {};
     if (!typeName) errs.type = "Elige qué servicio fue";
     const odo = parseInt(odometer, 10) || 0;
-    if (odo <= 0) errs.odometer = "Falta el odómetro";
+    // Odómetro opcional: vacío = no se anota lectura (anotar el valor anterior con fecha nueva
+    // le diría a la proyección que el auto no se movió).
+    if (odo > 0 && date >= todayLocalISO() && odo < vehicle.currentOdometer) {
+      errs.odometer = `Menor que el último (${num(vehicle.currentOdometer)})`;
+    }
     setErrors(errs);
     if (Object.keys(errs).length) return revealFirstError();
 
@@ -143,7 +145,15 @@ export function ServiceForm({ service }: { service?: Service }) {
 
       <div className="flex gap-3">
         <Field kind="date" label="Fecha" value={date} onChange={setDate} required />
-        <Field kind="integer" label="Odómetro (km)" value={odometer} onChange={setOdometer} error={errors.odometer} />
+        <Field
+          kind="integer"
+          label="Odómetro (km)"
+          value={odometer}
+          onChange={setOdometer}
+          placeholder={vehicle.currentOdometer ? num(vehicle.currentOdometer) : "Opcional"}
+          hint="Opcional"
+          error={errors.odometer}
+        />
       </div>
 
       <Picker

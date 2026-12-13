@@ -213,13 +213,46 @@ textarea::placeholder {
   opacity: 1;
 }
 
-:focus-visible {
-  outline: 3px solid var(--brand);
-  outline-offset: 3px;
+/* El anillo de foco es para teclado y mouse. En pantalla táctil no aporta
+   (el dedo ya está ahí) y se ve como un error, así que no se dibuja. */
+@media not ((hover: hover) and (pointer: fine)) {
+  :focus,
+  :focus-visible {
+    outline-color: transparent;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  :focus-visible {
+    outline: 3px solid var(--brand);
+    outline-offset: 3px;
+  }
+  .on-brand :focus-visible {
+    outline-color: var(--accent);
+  }
+  .field-focus:focus-within {
+    outline-color: var(--brand);
+  }
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+  }
 }
 
-.on-brand :focus-visible {
-  outline-color: var(--accent);
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Respuesta al toque: lo que se presiona se hunde y se oscurece un punto;
+   al soltar vuelve con un rebote corto. Sin esto un toque no "se siente". */
+.pressable {
+  transition: transform 0.32s var(--ease-spring), filter 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+  touch-action: manipulation;
+}
+.pressable:active {
+  transform: scale(0.955);
+  filter: brightness(0.93);
+  transition-duration: 0.08s, 0.08s, 0.08s, 0.08s;
+  transition-timing-function: ease-out;
 }
 
 ::selection {
@@ -302,14 +335,6 @@ textarea::placeholder {
 }
 
 /* ─── Utilidades ─── */
-.pressable {
-  transition: transform 0.18s var(--ease-out), background-color 0.18s ease,
-    opacity 0.18s ease;
-}
-.pressable:active {
-  transform: scale(0.96);
-}
-
 .no-scrollbar {
   scrollbar-width: none;
 }
