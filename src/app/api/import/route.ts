@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { FIRST_VEHICLE } from "@/lib/prisma";
 import * as XLSX from "xlsx";
 
 // POST - Import data from Excel or JSON
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
     } = {};
 
     // Get or create vehicle
-    let vehicle = await prisma.vehicle.findFirst();
+    let vehicle = await prisma.vehicle.findFirst(FIRST_VEHICLE);
     if (!vehicle) {
       vehicle = await prisma.vehicle.create({
         data: {

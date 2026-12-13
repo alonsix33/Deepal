@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { FIRST_VEHICLE } from "@/lib/prisma";
 
 // GET - Get all charges
 export async function GET(request: NextRequest) {
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     const data = await request.json();
 
     // Ensure we have a vehicle
-    let vehicle = await prisma.vehicle.findFirst();
+    let vehicle = await prisma.vehicle.findFirst(FIRST_VEHICLE);
     if (!vehicle) {
       vehicle = await prisma.vehicle.create({
         data: {
