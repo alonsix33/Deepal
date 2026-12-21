@@ -49,10 +49,12 @@ export function serviceAdvice(
 
   if (!w || !v) return { ...base, headline: "Sin servicios pendientes", brief: "", detail: "", tone: "ok" };
   const range = `${num(w.fromKm)} a ${num(w.toKm)} km`;
-  const staleNote = v.stale
-    ? ` Tu última lectura es de hace ${v.age} días; hoy irías por unos ${num(p.estimatedOdometer)} km. Anota el odómetro para afinarlo.`
+  // Lectura vieja, o el margen solo se cruza por el estimado: se dice por qué.
+  const staleNote = v.stale || (v.inside && !v.insideConfirmed && v.age > 0)
+    ? ` Tu última lectura es de hace ${v.age} ${v.age === 1 ? "día" : "días"}; hoy irías por unos ${num(p.estimatedOdometer)} km. Anota el odómetro para afinarlo.`
     : "";
-  const safe = v.safeBefore;
+  // Día seguro, inclusive: «a más tardar el …».
+  const safe = v.safeBy;
   const safeIsPast = safe != null && safe <= today;
 
   if (active) {
@@ -72,14 +74,15 @@ export function serviceAdvice(
     if (km > w.toKm) {
       return {
         ...at, headline, tone: "danger", brief: `Llegarías con ${num(km)} km: pasado el margen`,
-        detail: `Llegarías con unos ${num(km)} km, pasado el margen (${range}).${w.closes ? ` Conviene adelantarla antes del ${dayMonth(w.closes, today)}.` : ""}`,
+        detail: `Llegarías con unos ${num(km)} km, pasado el margen (${range}).${w.closes ? w.closes <= today ? " Conviene adelantarla lo antes posible." : ` Conviene adelantarla antes del ${dayMonth(w.closes, today)}.` : ""}`,
       };
     }
-    // Dentro por km, pero después del día seguro: el «Hasta» se puede adelantar dentro de su margen.
+    // Dentro por km al ritmo de hoy, pero después del día seguro: si aceleras, los 5,500 llegan antes.
+    // El día seguro nunca es anterior a hoy, así que una cita para hoy no cae aquí.
     if (safe && appt!.date > safe) {
       return {
-        ...at, headline, tone: "warn", brief: `Llegarías con ${num(km)} km: cerca del límite`,
-        detail: `Llegarías con unos ${num(km)} km, dentro del margen pero cerca de los ${num(w.toKm)}. Para ir seguro, adelántala${safeIsPast ? " lo antes posible" : ` antes del ${dayLong(safe, today)}`}.`,
+        ...at, headline, tone: "warn", brief: `Llegarías con ${num(km)} km: puede quedar tarde`,
+        detail: `A tu ritmo llegarías con unos ${num(km)} km, pero los ${num(w.toKm)} km pueden adelantarse. Para ir seguro, muévela ${safeIsPast ? "lo antes posible" : `a más tardar al ${dayLong(safe, today)}`}.`,
       };
     }
     return { ...at, headline, tone: "ok", brief: `Llegarías con ${num(km)} km: dentro del margen`, detail: `Llegarías con unos ${num(km)} km, dentro del margen (${range}).` };
@@ -111,8 +114,10 @@ export function serviceAdvice(
       ? safe
         ? safeIsPast
           ? ` Podrías pasar los ${num(w.toKm)} km en cualquier momento: ve cuanto antes.`
-          : ` Para ir seguro, antes del ${dayLong(safe, today)}.`
-        : ` Pasarías los ${num(w.toKm)} ${hasta.when.phrase}.`
+          : ideal.state === "date" && safe === w.target
+            ? ` Para ir seguro, ese mismo día o antes.`
+            : ` Para ir seguro, a más tardar el ${dayLong(safe, today)}.`
+        : ` Pasarías los ${num(w.toKm)} km ${hasta.when.phrase}.`
       : "";
     if (ideal.state === "date" && ideal.when) {
       return {
@@ -127,11 +132,11 @@ export function serviceAdvice(
       ...base, tone: safeIsPast ? "warn" : "ok", headline,
       suggestedDate: safe && !safeIsPast ? safe : today,
       brief: safe
-        ? safeIsPast ? "Ve cuanto antes" : `Ve antes del ${dayShort(safe, today)}`
+        ? safeIsPast ? "Ve cuanto antes" : `Ve a más tardar el ${dayShort(safe, today)}`
         : hasta.state === "date" && hasta.when ? `Los ${num(w.toKm)} km, ${hasta.when.phrase}` : `Dentro del margen de los ${num(w.km)} km`,
       detail: `Estás dentro del margen (${range}).${closesPart}${staleNote}`,
       appointmentHint: safe
-        ? safeIsPast ? "Mejor cuanto antes" : `Mejor antes del ${dayLong(safe, today)}`
+        ? safeIsPast ? "Mejor cuanto antes" : `A más tardar el ${dayLong(safe, today)}`
         : DEFAULT_HINT,
     };
   }

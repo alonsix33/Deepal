@@ -152,11 +152,13 @@ export default function ServicePage() {
       <div className="list">
         {proj.windows.slice(0, 5).map((w) => {
           const isNext = w.km === next?.km;
-          const tone: Tone = w.done ? "ok" : isNext && w.status === "late" ? "danger" : isNext ? "warn" : "info";
+          // Con lectura vieja el estimado puede haber pasado el margen aunque la lectura no.
+          const late = isNext && (w.status === "late" || !!view?.probablyLate);
+          const tone: Tone = w.done ? "ok" : late ? "danger" : isNext ? "warn" : "info";
           const label = w.done
             ? "Hecho"
-            : isNext && w.status === "late"
-              ? "Atrasado"
+            : late
+              ? w.status === "late" ? "Atrasado" : "Revisa"
               : isNext && w.status === "open"
                 ? "Ya puedes"
                 : isNext
@@ -177,8 +179,10 @@ export default function ServicePage() {
                   ? [shortDate(w.doneBy.date, "0000"), w.doneBy.odometer > 0 && `${num(w.doneBy.odometer)} km`]
                       .filter(Boolean)
                       .join(" · ")
-                  : current >= w.km
+                  : current > w.km
                     ? `Pasaste por ${num(current - w.km)} km`
+                    : current === w.km
+                      ? `Llegaste a los ${num(w.km)} km`
                     : w.target
                       ? isNext && view?.inside
                         ? view.rows[1].state === "date" && view.rows[1].when

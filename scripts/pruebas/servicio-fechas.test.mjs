@@ -214,10 +214,10 @@ test("dentro del margen: Ideal y Hasta con día, el aviso dice el mismo día que
   assert.equal(proj.next.closes, "2027-01-21");
   assert.deepEqual([view.rows[1].when.short, view.rows[1].when.label], ["dom 27 dic", "Confianza alta · ±3 días"]);
   assert.deepEqual([view.rows[2].when.short, view.rows[2].when.label], ["jue 21 ene", "Estimada · ±3 semanas"]);
-  assert.equal(view.safeBefore, "2026-12-31"); // 21 ene − 21 días
+  assert.equal(view.safeBy, "2027-01-05"); // mitad de los 32 días hasta el Hasta
   assert.equal(adv.headline, "Ya puedes ir al servicio");
   assert.equal(adv.brief, "Lo ideal: dom 27 dic");
-  assert.equal(adv.detail, "Llegas a los 5,000 km el domingo 27 de diciembre. Para ir seguro, antes del jueves 31 de diciembre.");
+  assert.equal(adv.detail, "Llegas a los 5,000 km el domingo 27 de diciembre. Para ir seguro, a más tardar el martes 5 de enero.");
   assert.equal(adv.appointmentHint, "Sugerida: dom 27 dic");
   assert.equal(adv.suggestedDate, proj.next.target);
   assert.doesNotMatch(adv.detail + adv.brief, /2027/);
@@ -229,8 +229,10 @@ test("dentro y lejos del ideal: «hacia el», nunca firme", () => {
   assert.match(adv.brief, /^Lo ideal: hacia el /);
   assert.match(adv.detail, /^Llegas a los 5,000 km hacia el /);
   assert.equal(view.rows[2].when.label, "Aproximada · más de ±3 semanas");
-  assert.equal(view.safeBefore, null);
-  assert.match(adv.detail, /Pasarías los 5,500 hacia el /);
+  // Con el Hasta a 973 km, la mitad del tiempo cae justo en el ideal: no hay día seguro más tarde.
+  assert.equal(view.safeBy, "2027-01-02");
+  assert.equal(view.rows[1].when.short, "sáb 2 ene");
+  assert.match(adv.detail, / Para ir seguro, ese mismo día o antes\.$/);
 });
 
 test("el aviso usa la fecha de la fila (target), no targetLate", () => {
@@ -240,30 +242,32 @@ test("el aviso usa la fecha de la fila (target), no targetLate", () => {
   assert.equal(serviceView(p, hoy).rows[1].when.short, dayShort("2026-12-30", hoy));
 });
 
-test("pasado el ideal: «Ve antes del» día seguro, no «cualquier día hasta»", () => {
+test("pasado el ideal: «a más tardar» el día seguro, no «cualquier día hasta»", () => {
   const hoy = "2026-12-20";
-  const { proj, view, adv } = escenario(hoy, 5100); // Hasta a 400 km, 20 días: 9 ene ±2 semanas
+  const { proj, view, adv } = escenario(hoy, 5100); // Hasta a 400 km, 20 días → 40 %: 8 días
   assert.equal(proj.next.closes, "2027-01-09");
   assert.equal(view.rows[1].state, "reached");
   assert.equal(view.rows[2].when.label, "Estimada · ±2 semanas");
-  assert.equal(view.safeBefore, "2026-12-26");
-  assert.equal(adv.brief, "Ve antes del sáb 26 dic");
-  assert.equal(adv.appointmentHint, "Mejor antes del sábado 26 de diciembre");
-  assert.equal(adv.suggestedDate, "2026-12-26");
-  assert.equal(adv.detail, "Estás dentro del margen (4,500 a 5,500 km). Para ir seguro, antes del sábado 26 de diciembre.");
+  assert.equal(view.safeBy, "2026-12-28");
+  assert.equal(adv.brief, "Ve a más tardar el lun 28 dic");
+  assert.equal(adv.appointmentHint, "A más tardar el lunes 28 de diciembre");
+  assert.equal(adv.suggestedDate, "2026-12-28");
+  assert.equal(adv.detail, "Estás dentro del margen (4,500 a 5,500 km). Para ir seguro, a más tardar el lunes 28 de diciembre.");
 });
 
-test("pasado el ideal y el día seguro encima o pasado", () => {
-  const { view, adv } = escenario("2026-12-20", 5420); // Hasta a 80 km, 4 días ±3 → seguro = mañana
-  assert.equal(view.safeBefore, "2026-12-21");
-  assert.equal(adv.brief, "Ve antes del lun 21 dic");
-  const justo = escenario("2026-12-20", 5440); // Hasta a 3 días ±3 → seguro = hoy
-  assert.equal(justo.view.safeBefore, "2026-12-20");
-  assert.equal(justo.adv.brief, "Ve cuanto antes");
-  const tarde = escenario("2026-12-20", 5460).adv; // Hasta a 2 días ±3 → seguro ya pasó
-  assert.equal(tarde.brief, "Ve cuanto antes");
-  assert.equal(tarde.tone, "warn");
-  assert.equal(tarde.appointmentHint, "Mejor cuanto antes");
+test("pasado el ideal y el día seguro encima: mañana o cuanto antes", () => {
+  const a = escenario("2026-12-20", 5420); // Hasta a 4 días → 1 día
+  assert.equal(a.view.safeBy, "2026-12-21");
+  assert.equal(a.adv.brief, "Ve a más tardar el lun 21 dic");
+  const b = escenario("2026-12-20", 5460); // Hasta a 2 días → hoy
+  assert.equal(b.view.safeBy, "2026-12-20");
+  assert.equal(b.adv.brief, "Ve cuanto antes");
+  assert.equal(b.adv.tone, "warn");
+  assert.equal(b.adv.appointmentHint, "Mejor cuanto antes");
+  // Si la cita ya es hoy, no se le pide adelantarla.
+  const hoyMismo = escenario("2026-12-20", 5460, { appt: { date: "2026-12-20" } }).adv;
+  assert.equal(hoyMismo.tone, "ok");
+  assert.doesNotMatch(hoyMismo.detail, /muévela|adelántala/);
 });
 
 test("lectura vieja: el estimado ya pasó el Desde → ya se dan días, con aviso", () => {
@@ -278,6 +282,9 @@ test("lectura vieja: el estimado ya pasó el Desde → ya se dan días, con avis
   assert.equal(view.rows[1].when.tier, "day");
   // 700 km desde la lectura y 28 días de proyección: ±3 semanas, no «alta».
   assert.equal(view.rows[1].when.label, "Estimada · ±3 semanas");
+  // El día seguro se cuenta desde la lectura (hace 20 días) y no baja del ideal.
+  assert.equal(view.safeBy, proj.next.target);
+  assert.equal(proj.next.target, plus(hoy, 8));
   assert.equal(adv.headline, "Quizás ya puedes ir al servicio");
   assert.match(adv.brief, /^Lo ideal: hacia el /);
   assert.match(adv.detail, /Tu última lectura es de hace 20 días; hoy irías por unos 4,800 km\. Anota el odómetro para afinarlo\.$/);
@@ -292,6 +299,20 @@ test("lectura de hace 10 días a 8 km/día: los días de proyección bajan la et
   assert.equal(view.rows[1].when.label, "Confianza media · ±1 semana");
 });
 
+test("lectura de hace 3 días que cruza el Desde solo por el estimado: se dice por qué", () => {
+  const { view, adv } = escenario("2026-12-20", 4460, { sinLeer: 3 }); // estimado 4,520
+  assert.equal(view.inside, true);
+  assert.equal(view.stale, false);
+  assert.equal(adv.headline, "Quizás ya puedes ir al servicio");
+  assert.match(adv.detail, /Tu última lectura es de hace 3 días; hoy irías por unos 4,520 km\./);
+});
+
+test("estimado justo en 5,500: ya es «quizás pasaste», no verde", () => {
+  const { view, adv } = escenario("2026-12-20", 5100, { sinLeer: 20 }); // estimado 5,500
+  assert.equal(view.probablyLate, true);
+  assert.equal(adv.tone, "danger");
+});
+
 test("lectura vieja: el estimado ya pasó el Hasta → peligro, no «todo bien»", () => {
   const { proj, view, adv } = escenario("2026-12-21", 4600, { ritmo: 30, sinLeer: 40 }); // estimado 5,800
   assert.equal(proj.next.status, "open");
@@ -304,11 +325,12 @@ test("lectura vieja: el estimado ya pasó el Hasta → peligro, no «todo bien»
 
 test("con cita: dentro por km pero después del día seguro → advertencia", () => {
   const hoy = "2026-12-20";
-  const tarde = escenario(hoy, 4866, { appt: { date: "2027-01-05" } }).adv; // ~5,190 km; seguro hasta el 31 dic
-  assert.ok(tarde.kmAtAppointment > 5150 && tarde.kmAtAppointment < 5250, String(tarde.kmAtAppointment)); // ~20 km/día × 16 días
+  const tarde = escenario(hoy, 4866, { appt: { date: "2027-01-08" } }).adv; // ~5,250 km; seguro hasta el 5 ene
+  assert.ok(tarde.kmAtAppointment > 5200 && tarde.kmAtAppointment < 5300, String(tarde.kmAtAppointment)); // ~20 km/día × 19 días
   assert.equal(tarde.tone, "warn");
-  assert.match(tarde.brief, /^Llegarías con 5,\d{3} km: cerca del límite$/);
-  assert.match(tarde.detail, /adelántala antes del jueves 31 de diciembre\.$/);
+  assert.match(tarde.brief, /^Llegarías con 5,\d{3} km: puede quedar tarde$/);
+  assert.match(tarde.detail, /pueden adelantarse\. Para ir seguro, muévela a más tardar al martes 5 de enero\.$/);
+  assert.equal(escenario(hoy, 4866, { appt: { date: "2027-01-05" } }).adv.tone, "ok"); // el mismo día seguro vale
   const bien = escenario(hoy, 4866, { appt: { date: "2026-12-28" } }).adv;
   assert.equal(bien.tone, "ok");
   assert.match(bien.brief, /dentro del margen/);
@@ -316,6 +338,12 @@ test("con cita: dentro por km pero después del día seguro → advertencia", ()
   const borde = serviceAdvice(p, { date: "2026-12-30" }, "2026-12-20"); // llega justo a 4,500
   assert.equal(borde.kmAtAppointment, 4500);
   assert.equal(borde.tone, "ok");
+});
+
+test("cita pasada de 5,500 con el Hasta ya en el pasado: «lo antes posible», no una fecha de hoy", () => {
+  const adv = escenario("2026-12-20", 5100, { sinLeer: 30, appt: { date: "2026-12-23" } }).adv; // estimado 5,700
+  assert.equal(adv.tone, "danger");
+  assert.match(adv.detail, /Conviene adelantarla lo antes posible\.$/);
 });
 
 test("atrasado y sin fecha", () => {
@@ -327,4 +355,29 @@ test("atrasado y sin fecha", () => {
   const sin = serviceAdvice(p, null, "2026-12-20");
   assert.equal(sin.headline, "Ya puedes ir al servicio");
   assert.equal(serviceView(p, "2026-12-20").rows[1].state, "far");
+});
+
+test("invariantes en 1,500 situaciones: el día seguro nunca antes del ideal ni contradice la sugerencia", () => {
+  const hoy = "2026-12-21";
+  let n = 0;
+  for (const ritmo of [5, 12, 20, 25, 30, 40, 60]) for (let km = 4300; km <= 5600; km += 25) for (const sinLeer of [0, 3, 10, 25]) {
+    const { proj, view: v, adv } = escenario(hoy, km, { ritmo, sinLeer });
+    if (!v) continue;
+    n++;
+    const ctx = `ritmo ${ritmo}, ${km} km, lectura de hace ${sinLeer} d`;
+    if (v.safeBy) {
+      assert.ok(v.safeBy >= hoy, ctx);
+      if (v.rows[1].state === "date") assert.ok(v.safeBy >= proj.next.target, `${ctx}: seguro ${v.safeBy} < ideal ${proj.next.target}`);
+    }
+    if (v.rows[1].state === "date") {
+      // Con el ideal todavía por delante no se dice «cuanto antes» (si el ideal es hoy, sí puede).
+      if (proj.next.target > hoy) assert.doesNotMatch(adv.detail + adv.brief, /cuanto antes/, ctx);
+      if (v.safeBy) assert.ok(adv.suggestedDate <= v.safeBy, ctx);
+    }
+    if (adv.tone === "ok") assert.equal(v.probablyLate, false, ctx);
+    assert.doesNotMatch(adv.detail + adv.brief + adv.appointmentHint, /undefined|NaN|null|los 5,500 hacia|\d{4} hacia/, ctx);
+    // El día que dice el aviso es el de la fila Ideal.
+    if (v.inside && v.rows[1].state === "date") assert.ok(adv.brief.endsWith(v.rows[1].when.short), ctx);
+  }
+  assert.ok(n > 1000, String(n));
 });

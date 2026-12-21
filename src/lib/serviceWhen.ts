@@ -172,8 +172,14 @@ export interface ServiceView {
   /** Lectura vieja (una semana o más) con ritmo conocido */
   stale: boolean;
   rows: [RowView, RowView, RowView];
-  /** Para ir seguro: el día del «Hasta» menos su margen (null si no se puede asegurar) */
-  safeBefore: string | null;
+  /**
+   * Para ir seguro: a más tardar este día (inclusive). Es la mitad del tiempo
+   * proyectado hasta el «Hasta» desde la última lectura (40 % si faltan 500 km o
+   * menos). En el backtest los 5,500 km llegaron después de ese día el 97 % de las
+   * veces (92 % desde octubre, cuando el ritmo subió) con 500–1,000 km por delante,
+   * y el 93–100 % (83–100 %) con menos. Nunca antes del día ideal.
+   */
+  safeBy: string | null;
 }
 
 export function serviceView(proj: ServiceProjection, today: string): ServiceView | null {
@@ -200,17 +206,25 @@ export function serviceView(proj: ServiceProjection, today: string): ServiceView
   };
   const rows: ServiceView["rows"] = [row("Desde", w.fromKm, w.opens), row("Ideal", w.km, w.target), row("Hasta", w.toKm, w.closes)];
   const hasta = rows[2];
-  const safeBefore =
-    inside && hasta.state === "date" && hasta.when?.marginDays != null && w.closes ? addDays(w.closes, -hasta.when.marginDays) : null;
+  let safeBy: string | null = null;
+  if (inside && hasta.state === "date" && w.closes) {
+    const from = fromReading ? last!.date : today;
+    const days = Math.max(0, daysBetween(from, w.closes));
+    const share = w.toKm - anchorKm > 500 ? 0.5 : 0.4;
+    safeBy = addDays(from, Math.floor(days * share));
+    if (safeBy < today) safeBy = today;
+    // No se pasan los 5,500 antes de los 5,000: el día seguro no va antes del ideal.
+    if (rows[1].state === "date" && w.target && safeBy < w.target) safeBy = w.target;
+  }
 
   return {
     window: w,
     inside,
     insideConfirmed: current >= w.fromKm,
-    probablyLate: w.status !== "late" && est > w.toKm,
+    probablyLate: w.status !== "late" && est >= w.toKm,
     age,
     stale: age >= 7 && proj.kmPerDayEwma > 0,
     rows,
-    safeBefore,
+    safeBy,
   };
 }
