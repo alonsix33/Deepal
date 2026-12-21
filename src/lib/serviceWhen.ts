@@ -173,14 +173,16 @@ export interface ServiceView {
   stale: boolean;
   rows: [RowView, RowView, RowView];
   /**
-   * Para ir seguro: a más tardar este día (inclusive). Es la mitad del tiempo
-   * proyectado hasta el «Hasta» desde la última lectura (40 % si faltan 500 km o
-   * menos). En el backtest los 5,500 km llegaron después de ese día el 97 % de las
-   * veces (92 % desde octubre, cuando el ritmo subió) con 500–1,000 km por delante,
-   * y el 93–100 % (83–100 %) con menos. Nunca antes del día ideal.
+   * Para ir seguro: a más tardar este día (inclusive). Es el 40 % del tiempo
+   * proyectado hasta el «Hasta» desde la última lectura. En el backtest los 5,500 km
+   * llegaron después de ese día el 95–100 % de las veces (89–100 % desde octubre,
+   * cuando el ritmo subió), a cualquier distancia. Una sola proporción: el día no
+   * salta al cruzar ningún km. Nunca antes de hoy ni del día ideal.
    */
   safeBy: string | null;
 }
+
+const SAFE_SHARE = 0.4;
 
 export function serviceView(proj: ServiceProjection, today: string): ServiceView | null {
   const w = proj.next;
@@ -210,8 +212,7 @@ export function serviceView(proj: ServiceProjection, today: string): ServiceView
   if (inside && hasta.state === "date" && w.closes) {
     const from = fromReading ? last!.date : today;
     const days = Math.max(0, daysBetween(from, w.closes));
-    const share = w.toKm - anchorKm > 500 ? 0.5 : 0.4;
-    safeBy = addDays(from, Math.floor(days * share));
+    safeBy = addDays(from, Math.floor(days * SAFE_SHARE));
     if (safeBy < today) safeBy = today;
     // No se pasan los 5,500 antes de los 5,000: el día seguro no va antes del ideal.
     if (rows[1].state === "date" && w.target && safeBy < w.target) safeBy = w.target;
@@ -221,7 +222,8 @@ export function serviceView(proj: ServiceProjection, today: string): ServiceView
     window: w,
     inside,
     insideConfirmed: current >= w.fromKm,
-    probablyLate: w.status !== "late" && est >= w.toKm,
+    // Solo por estimado: con la lectura de hoy, 5,500 justos siguen dentro del margen.
+    probablyLate: w.status !== "late" && age > 0 && est >= w.toKm,
     age,
     stale: age >= 7 && proj.kmPerDayEwma > 0,
     rows,

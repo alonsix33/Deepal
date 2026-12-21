@@ -1,7 +1,7 @@
 import type { ServiceAppointment } from "@/types";
 import type { ServiceProjection } from "@/lib/serviceProjection";
 import { dayMonth, daysBetween, longDate, mondayOf, num } from "@/lib/format";
-import { dayLong, dayShort, serviceView, whenFor } from "@/lib/serviceWhen";
+import { addDays, dayLong, dayShort, serviceView, whenFor } from "@/lib/serviceWhen";
 
 export interface ServiceAdvice {
   /** Una línea: qué hacer */
@@ -74,7 +74,10 @@ export function serviceAdvice(
     if (km > w.toKm) {
       return {
         ...at, headline, tone: "danger", brief: `Llegarías con ${num(km)} km: pasado el margen`,
-        detail: `Llegarías con unos ${num(km)} km, pasado el margen (${range}).${w.closes ? w.closes <= today ? " Conviene adelantarla lo antes posible." : ` Conviene adelantarla antes del ${dayMonth(w.closes, today)}.` : ""}`,
+        detail: `Llegarías con unos ${num(km)} km, pasado el margen (${range}).${
+          days === 0 ? " Es lo más pronto posible: ve hoy."
+          : w.closes ? w.closes <= today ? " Conviene adelantarla lo antes posible." : ` Conviene adelantarla antes del ${dayMonth(w.closes, today)}.`
+          : ""}`,
       };
     }
     // Dentro por km al ritmo de hoy, pero después del día seguro: si aceleras, los 5,500 llegan antes.
@@ -113,9 +116,9 @@ export function serviceAdvice(
     const closesPart = hasta.state === "date" && hasta.when
       ? safe
         ? safeIsPast
-          ? ` Podrías pasar los ${num(w.toKm)} km en cualquier momento: ve cuanto antes.`
+          ? ` Los ${num(w.toKm)} km llegan pronto: ve cuanto antes.`
           : ideal.state === "date" && safe === w.target
-            ? ` Para ir seguro, ese mismo día o antes.`
+            ? ` Para ir seguro, no lo dejes para después de ese día.`
             : ` Para ir seguro, a más tardar el ${dayLong(safe, today)}.`
         : ` Pasarías los ${num(w.toKm)} km ${hasta.when.phrase}.`
       : "";
@@ -130,7 +133,8 @@ export function serviceAdvice(
     // Ya pasaste (o probablemente pasaste) el ideal: lo que importa es hasta cuándo.
     return {
       ...base, tone: safeIsPast ? "warn" : "ok", headline,
-      suggestedDate: safe && !safeIsPast ? safe : today,
+      // Se prellena con holgura (a mitad de camino), no en el límite del aviso.
+      suggestedDate: safe && !safeIsPast ? addDays(today, Math.floor(daysBetween(today, safe) / 2)) : today,
       brief: safe
         ? safeIsPast ? "Ve cuanto antes" : `Ve a más tardar el ${dayShort(safe, today)}`
         : hasta.state === "date" && hasta.when ? `Los ${num(w.toKm)} km, ${hasta.when.phrase}` : `Dentro del margen de los ${num(w.km)} km`,
