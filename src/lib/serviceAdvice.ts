@@ -1,7 +1,7 @@
 import type { ServiceAppointment } from "@/types";
 import type { ServiceProjection } from "@/lib/serviceProjection";
 import { dayMonth, daysBetween, longDate, mondayOf, num } from "@/lib/format";
-import { dayLong, dayShort, whenFor } from "@/lib/serviceWhen";
+import { dayLong, dayShort, serviceView, whenFor } from "@/lib/serviceWhen";
 
 export interface ServiceAdvice {
   /** Una línea: qué hacer */
@@ -15,15 +15,20 @@ export interface ServiceAdvice {
   soon: boolean;
   /** Fecha sugerida para la cita (prellenar el formulario) */
   suggestedDate: string | null;
+  /** Subtítulo de «Agendar la cita» cuando aún no hay cita */
+  appointmentHint: string;
   /** Con cita: km con los que llegarías */
   kmAtAppointment: number | null;
   appointmentDays: number | null;
 }
 
+const DEFAULT_HINT = "Anota fecha, hora y taller para tenerla a la vista";
+
 /**
  * Convierte la proyección en una recomendación. La garantía acepta el servicio
  * dentro de un margen (± km fijos), así que la pregunta útil no es
- * "¿cuándo llego a 5,000?" sino "¿entre qué días puedo ir?".
+ * "¿cuándo llego a 5,000?" sino "¿entre qué días puedo ir?". Las fechas salen
+ * de `serviceView`, la misma vista que dibuja la tarjeta «Cuándo ir».
  */
 export function serviceAdvice(
   p: ServiceProjection,
@@ -31,14 +36,24 @@ export function serviceAdvice(
   today: string
 ): ServiceAdvice {
   const w = p.next;
+  const v = serviceView(p, today);
   const days = appt ? daysBetween(today, appt.date) : null;
   const active = appt != null && days != null && days >= 0;
   const untilOpen = w?.opens ? daysBetween(today, w.opens) : null;
+  // Con el estimado dentro del margen, opens ya es hoy: entra por untilOpen.
   const soon = !!w && (w.status !== "before" || (untilOpen != null && untilOpen <= 45));
-  const base = { soon, suggestedDate: w?.target ?? null, kmAtAppointment: null, appointmentDays: active ? days : null };
+  const base = {
+    soon, suggestedDate: w?.target ?? null, appointmentHint: DEFAULT_HINT,
+    kmAtAppointment: null, appointmentDays: active ? days : null,
+  };
 
-  if (!w) return { ...base, headline: "Sin servicios pendientes", brief: "", detail: "", tone: "ok" };
+  if (!w || !v) return { ...base, headline: "Sin servicios pendientes", brief: "", detail: "", tone: "ok" };
   const range = `${num(w.fromKm)} a ${num(w.toKm)} km`;
+  const staleNote = v.stale
+    ? ` Tu última lectura es de hace ${v.age} días; hoy irías por unos ${num(p.estimatedOdometer)} km. Anota el odómetro para afinarlo.`
+    : "";
+  const safe = v.safeBefore;
+  const safeIsPast = safe != null && safe <= today;
 
   if (active) {
     const when = days === 0 ? "hoy" : days === 1 ? "mañana" : `el ${longDate(appt!.date)}`;
@@ -60,6 +75,13 @@ export function serviceAdvice(
         detail: `Llegarías con unos ${num(km)} km, pasado el margen (${range}).${w.closes ? ` Conviene adelantarla antes del ${dayMonth(w.closes, today)}.` : ""}`,
       };
     }
+    // Dentro por km, pero después del día seguro: el «Hasta» se puede adelantar dentro de su margen.
+    if (safe && appt!.date > safe) {
+      return {
+        ...at, headline, tone: "warn", brief: `Llegarías con ${num(km)} km: cerca del límite`,
+        detail: `Llegarías con unos ${num(km)} km, dentro del margen pero cerca de los ${num(w.toKm)}. Para ir seguro, adelántala${safeIsPast ? " lo antes posible" : ` antes del ${dayLong(safe, today)}`}.`,
+      };
+    }
     return { ...at, headline, tone: "ok", brief: `Llegarías con ${num(km)} km: dentro del margen`, detail: `Llegarías con unos ${num(km)} km, dentro del margen (${range}).` };
   }
 
@@ -71,20 +93,46 @@ export function serviceAdvice(
       detail: `Vas ${num(Math.max(0, p.estimatedOdometer - w.toKm))} km por encima del margen (${range}).`,
     };
   }
-  if (w.status === "open") {
-    const beforeIdeal = !!w.target && p.kmRemaining > 0;
+  // La lectura no lo confirma, pero al ritmo de siempre ya habrías pasado el margen.
+  if (v.probablyLate) {
     return {
-      ...base, tone: "ok",
-      headline: "Ya puedes ir al servicio",
-      // Dentro del margen ya se da el día: lo ideal mientras no llegues a los km; después, hasta cuándo.
-      brief: beforeIdeal
-        ? `Lo ideal: ${dayShort(w.target!, today)}`
-        : w.closes ? `Tienes hasta el ${dayShort(w.closes, today)}` : `Dentro del margen de los ${num(w.km)} km`,
-      detail: beforeIdeal
-        ? `Llegas a los ${num(w.km)} km el ${dayLong(w.target!, today)}${w.closes ? `; pasarías los ${num(w.toKm)} hacia el ${dayLong(w.closes, today)}` : ""}.`
-        : w.closes
-          ? `Estás dentro del margen (${range}). Pasarías los ${num(w.toKm)} hacia el ${dayLong(w.closes, today)}.`
-          : `Estás dentro del margen (${range}).`,
+      ...base, suggestedDate: today, tone: "danger",
+      headline: "Quizás ya pasaste el margen",
+      brief: `Irías por unos ${num(p.estimatedOdometer)} km: anota el odómetro`,
+      detail: `Tu última lectura es de hace ${v.age} días; al ritmo de siempre irías por unos ${num(p.estimatedOdometer)} km, pasado el margen (${range}). Anota el odómetro y agenda cuanto antes.`,
+      appointmentHint: "Anota el odómetro y agenda cuanto antes",
+    };
+  }
+  if (v.inside) {
+    const headline = v.insideConfirmed ? "Ya puedes ir al servicio" : "Quizás ya puedes ir al servicio";
+    const ideal = v.rows[1];
+    const hasta = v.rows[2];
+    const closesPart = hasta.state === "date" && hasta.when
+      ? safe
+        ? safeIsPast
+          ? ` Podrías pasar los ${num(w.toKm)} km en cualquier momento: ve cuanto antes.`
+          : ` Para ir seguro, antes del ${dayLong(safe, today)}.`
+        : ` Pasarías los ${num(w.toKm)} ${hasta.when.phrase}.`
+      : "";
+    if (ideal.state === "date" && ideal.when) {
+      return {
+        ...base, tone: "ok", headline,
+        brief: `Lo ideal: ${ideal.when.strong ? "" : "hacia el "}${ideal.when.short}`,
+        detail: `Llegas a los ${num(w.km)} km ${ideal.when.phrase}.${closesPart}${staleNote}`,
+        appointmentHint: `Sugerida: ${ideal.when.short}`,
+      };
+    }
+    // Ya pasaste (o probablemente pasaste) el ideal: lo que importa es hasta cuándo.
+    return {
+      ...base, tone: safeIsPast ? "warn" : "ok", headline,
+      suggestedDate: safe && !safeIsPast ? safe : today,
+      brief: safe
+        ? safeIsPast ? "Ve cuanto antes" : `Ve antes del ${dayShort(safe, today)}`
+        : hasta.state === "date" && hasta.when ? `Los ${num(w.toKm)} km, ${hasta.when.phrase}` : `Dentro del margen de los ${num(w.km)} km`,
+      detail: `Estás dentro del margen (${range}).${closesPart}${staleNote}`,
+      appointmentHint: safe
+        ? safeIsPast ? "Mejor cuanto antes" : `Mejor antes del ${dayLong(safe, today)}`
+        : DEFAULT_HINT,
     };
   }
   if (!w.target) {
@@ -95,30 +143,33 @@ export function serviceAdvice(
       detail: "Con un par de lecturas más del odómetro te digo qué día llegas.",
     };
   }
+  const t = whenFor(w.target, today, p.confidence, v.age);
   // Falta mucho: no tiene sentido pedir que agende con meses de anticipación.
   if (!soon) {
     return {
       ...base, tone: "ok",
       headline: `Vas bien: faltan ${num(p.kmRemaining)} km`,
-      brief: `Próximo servicio ${whenFor(w.target, today).phrase}`,
-      detail: `Llegas a los ${num(w.km)} km ${whenFor(w.target, today).phrase}. Cuando pases los ${num(w.fromKm)} km te doy el día.`,
+      brief: `Próximo servicio ${t.phrase}`,
+      detail: `Llegas a los ${num(w.km)} km ${t.phrase}. Cuando pases los ${num(w.fromKm)} km te doy el día.${staleNote}`,
     };
   }
   // Ya toca moverse pero aún no entras al margen: la fecha va con la exactitud que da la distancia.
-  const t = whenFor(w.target, today);
   if (t.tier === "months" || t.tier === "twoHalves") {
     return {
       ...base, tone: "info",
       headline: "Ya puedes ir viendo tu cita",
       brief: `Llegas a los ${num(w.km)} km ${t.phrase}`,
-      detail: `Llegas a los ${num(w.km)} km ${t.phrase}. Cuando pases los ${num(w.fromKm)} km te doy el día.`,
+      detail: `Llegas a los ${num(w.km)} km ${t.phrase}. Cuando pases los ${num(w.fromKm)} km te doy el día.${staleNote}`,
     };
   }
   const monday = mondayOf(w.target);
   return {
     ...base, tone: "info",
     brief: `Llegas a los ${num(w.km)} km ${t.phrase}`,
-    headline: monday <= today ? "Agenda para esta semana" : `Agenda para la semana del ${dayMonth(monday, today)}`,
-    detail: `Llegas a los ${num(w.km)} km ${t.phrase}.${w.opens ? ` Puedes ir desde el ${dayMonth(w.opens, today)}.` : ""}`,
+    headline: t.tier === "half"
+      ? `Agenda para la ${t.short}`
+      : monday <= today ? "Agenda para esta semana" : `Agenda para la semana del ${dayMonth(monday, today)}`,
+    detail: `Llegas a los ${num(w.km)} km ${t.phrase}.${w.opens ? ` Puedes ir desde el ${dayMonth(w.opens, today)}.` : ""}${staleNote}`,
+    appointmentHint: t.tier === "half" ? `Sugerida: la ${t.short}` : `Sugerida: ${t.short}`,
   };
 }

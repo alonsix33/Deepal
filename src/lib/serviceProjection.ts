@@ -42,6 +42,8 @@ export interface ServiceWindow {
 
 export interface ServiceProjection {
   nextServiceKm: number;
+  /** Odómetro del vehículo con el que se calculó (la última lectura conocida). */
+  currentOdometer: number;
   /** Dónde empezó el ciclo actual: el km del servicio anterior (el real, si se hizo antes o después). */
   cycleStartKm: number;
   kmRemaining: number;
@@ -226,6 +228,7 @@ export function computeServiceProjection(
 
   return {
     nextServiceKm,
+    currentOdometer: current,
     cycleStartKm,
     kmRemaining: Math.max(0, nextServiceKm - current),
     kmPerDayEwma: Math.round(rate * 10) / 10,
