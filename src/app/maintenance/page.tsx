@@ -19,17 +19,11 @@ import {
   buttonClass, type Tone,
 } from "@/components/ui/kit";
 import { RollingNumber } from "@/components/ui/RollingNumber";
-import { compactDate, dayMonth, fullDate, longDate, num, shortDate, soles } from "@/lib/format";
+import { longDate, num, shortDate, soles } from "@/lib/format";
 import { todayLocalISO } from "@/lib/utils";
+import { serviceView, whenFor } from "@/lib/serviceWhen";
 import { toast } from "@/lib/toast";
 import type { ServiceAppointment } from "@/types";
-
-const CONFIDENCE = {
-  high: "confianza alta",
-  medium: "confianza media",
-  low: "pocos datos",
-  none: "sin datos",
-} as const;
 
 export default function ServicePage() {
   const { vehicle, services, settings, projection: proj, totals, today, loading } = useCar();
@@ -42,7 +36,9 @@ export default function ServicePage() {
   const next = proj.next;
   const current = vehicle.currentOdometer;
   const sorted = [...services].sort((a, b) => (a.date < b.date ? 1 : -1));
-  const stale = proj.daysSinceReading >= 7 && proj.kmPerDayEwma > 0;
+
+  // Lo mismo que el aviso: filas, día seguro y si la lectura está vieja.
+  const view = serviceView(proj, today);
 
   if (loading) return <ServiceSkeleton />;
 
@@ -98,54 +94,53 @@ export default function ServicePage() {
             </IconCircle>
           }
           title="Agendar la cita"
-          subtitle={
-            next?.status === "before" && advice.suggestedDate && advice.soon
-              ? `Sugerida: ${fullDate(advice.suggestedDate, today)}`
-              : next?.status === "open" && next.closes
-                ? `Cualquier día hasta el ${dayMonth(next.closes, today)}`
-                : "Anota fecha, hora y taller para tenerla a la vista"
-          }
+          subtitle={advice.appointmentHint}
         />
       )}
 
       {/* ── Cuándo ir ── */}
-      {next && proj.confidence !== "none" && next.target && (
+      {next && view && proj.confidence !== "none" && next.target && (
         <Card>
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="t-heading">Cuándo ir</h2>
-            <span className="t-label">{CONFIDENCE[proj.confidence]}</span>
+            <span className="t-label">Garantía: {num(next.fromKm)} – {num(next.toKm)} km</span>
           </div>
           <ol className="mt-5 flex flex-col">
-            {(
-              [
-                ["Desde", next.fromKm, next.opens, current >= next.fromKm],
-                ["Ideal", next.km, next.target, current >= next.km],
-                ["Hasta", next.toKm, next.closes, current >= next.toKm],
-              ] as const
-            ).map(([label, km, date, reached], i) => (
-              <li key={label} className={`flex items-center gap-4 py-3 ${i > 0 ? "border-t border-track" : ""}`}>
-                <span className="shrink-0 whitespace-nowrap">
-                  <span className="t-label block">{label}</span>
-                  <span className="block text-[15px] font-semibold">{num(km)} km</span>
-                </span>
-                <span
-                  className={`min-w-0 flex-1 text-right first-letter:uppercase ${i === 1 ? "n-sm" : "text-[17px] font-medium"}`}
-                >
-                  {reached ? "Ya llegaste" : date ? compactDate(date, today) : "A más de 3 años"}
-                </span>
-              </li>
-            ))}
+            {view.rows.map(({ name, km, state, when }, i) => {
+              // La fila Ideal se agranda cuando dice un día.
+              const big = i === 1 && (state !== "date" || when?.tier === "day");
+              return (
+                <li key={name} className={`flex items-center gap-4 py-3 ${i > 0 ? "border-t border-track" : ""}`}>
+                  <span className="shrink-0 whitespace-nowrap">
+                    <span className="t-label block">{name}</span>
+                    <span className="block text-[15px] font-semibold">{num(km)} km</span>
+                  </span>
+                  <span className="min-w-0 flex-1 text-right">
+                    <span
+                      className={`block first-letter:uppercase ${big ? "n-sm" : i === 1 ? "text-[17px] font-semibold leading-snug" : "text-[17px] font-medium leading-snug"}`}
+                    >
+                      {state === "reached" ? "Ya llegaste"
+                        : state === "probable" ? "Quizás ya llegaste"
+                        : state === "far" ? "A más de 3 años"
+                        : when!.short}
+                    </span>
+                    {state === "probable" && <span className="t-label mt-0.5 block">Anota el odómetro</span>}
+                    {state === "date" && when && (
+                      <span className={`t-label mt-0.5 block ${when.strong ? "text-ink" : ""}`}>{when.label}</span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
           </ol>
           <p className="t-caption mt-4">
             A {num(proj.kmPerDayEwma, 1)} km al día, con {proj.dataPoints} lecturas.
-            {next.targetEarly && next.targetLate && next.targetEarly !== next.targetLate && current < next.km
-              ? ` Según cómo ruedes, los ${num(next.km)} km caen entre el ${dayMonth(next.targetEarly, today)} y el ${dayMonth(next.targetLate, today)}.`
-              : ""}{" "}
-            Margen de ±{num(proj.toleranceKm)} km.
+            {view.rows.some((r) => r.when?.marginDays != null) ? " El ± es cuánto suele moverse la fecha, según tus lecturas." : ""}
           </p>
-          {stale && (
+          {/* Si el aviso de arriba ya lo dice, no se repite. */}
+          {view.stale && !advice.detail.includes("Tu última lectura") && (
             <p className="t-caption mt-2 font-semibold text-ink">
-              Tu última lectura es de hace {proj.daysSinceReading} días; hoy irías por unos {num(proj.estimatedOdometer)} km.
+              Tu última lectura es de hace {view.age} días; hoy irías por unos {num(proj.estimatedOdometer)} km.
               Actualiza el odómetro para afinar la fecha.
             </p>
           )}
@@ -157,11 +152,13 @@ export default function ServicePage() {
       <div className="list">
         {proj.windows.slice(0, 5).map((w) => {
           const isNext = w.km === next?.km;
-          const tone: Tone = w.done ? "ok" : isNext && w.status === "late" ? "danger" : isNext ? "warn" : "info";
+          // Con lectura vieja el estimado puede haber pasado el margen aunque la lectura no.
+          const late = isNext && (w.status === "late" || !!view?.probablyLate);
+          const tone: Tone = w.done ? "ok" : late ? "danger" : isNext ? "warn" : "info";
           const label = w.done
             ? "Hecho"
-            : isNext && w.status === "late"
-              ? "Atrasado"
+            : late
+              ? w.status === "late" ? "Atrasado" : "Revisa"
               : isNext && w.status === "open"
                 ? "Ya puedes"
                 : isNext
@@ -182,10 +179,16 @@ export default function ServicePage() {
                   ? [shortDate(w.doneBy.date, "0000"), w.doneBy.odometer > 0 && `${num(w.doneBy.odometer)} km`]
                       .filter(Boolean)
                       .join(" · ")
-                  : current >= w.km
+                  : current > w.km
                     ? `Pasaste por ${num(current - w.km)} km`
+                    : current === w.km
+                      ? `Llegaste a los ${num(w.km)} km`
                     : w.target
-                      ? `Hacia el ${compactDate(w.target, "0000")}`
+                      ? isNext && view?.inside
+                        ? view.rows[1].state === "date" && view.rows[1].when
+                          ? `Lo ideal: ${view.rows[1].when.short}`
+                          : view.rows[1].state === "probable" ? "Quizás ya llegaste" : `Faltan ${num(w.km - current)} km`
+                        : whenFor(w.target, today).compact
                       : `Faltan ${num(w.km - current)} km`
               }
               trailing={<Pill tone={tone}>{label}</Pill>}
