@@ -13,7 +13,8 @@
     "start": "next start",
     "start:railway": "prisma db push && next start",
     "lint": "eslint",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:servicio": "node --experimental-strip-types --no-warnings --import ./scripts/pruebas/alias.mjs --test scripts/pruebas/servicio-fechas.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",

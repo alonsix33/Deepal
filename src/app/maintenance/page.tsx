@@ -19,17 +19,11 @@ import {
   buttonClass, type Tone,
 } from "@/components/ui/kit";
 import { RollingNumber } from "@/components/ui/RollingNumber";
-import { compactDate, dayMonth, fullDate, longDate, num, shortDate, soles } from "@/lib/format";
+import { longDate, num, shortDate, soles } from "@/lib/format";
 import { todayLocalISO } from "@/lib/utils";
+import { dayLong, dayShort, exactFor, whenFor } from "@/lib/serviceWhen";
 import { toast } from "@/lib/toast";
 import type { ServiceAppointment } from "@/types";
-
-const CONFIDENCE = {
-  high: "confianza alta",
-  medium: "confianza media",
-  low: "pocos datos",
-  none: "sin datos",
-} as const;
 
 export default function ServicePage() {
   const { vehicle, services, settings, projection: proj, totals, today, loading } = useCar();
@@ -43,6 +37,19 @@ export default function ServicePage() {
   const current = vehicle.currentOdometer;
   const sorted = [...services].sort((a, b) => (a.date < b.date ? 1 : -1));
   const stale = proj.daysSinceReading >= 7 && proj.kmPerDayEwma > 0;
+
+  // Qué sugerir para la cita: dentro del margen, el día ideal; antes, solo si ya se sabe la quincena.
+  const suggested = next?.status === "before" && advice.suggestedDate && advice.soon
+    ? whenFor(advice.suggestedDate, today, proj.confidence)
+    : null;
+  const apptHint =
+    suggested?.tier === "day" ? `Sugerida: ${suggested.phrase.replace(/^el /, "")}`
+    : suggested?.tier === "half" ? `Sugerida: la ${suggested.short}`
+    : next?.status === "open" && next.target && current < next.km
+      ? `Sugerida: ${dayLong(next.target, today)}, cuando llegas a los ${num(next.km)} km`
+      : next?.status === "open" && next.closes
+        ? `Cualquier día hasta el ${dayLong(next.closes, today)}`
+        : "Anota fecha, hora y taller para tenerla a la vista";
 
   if (loading) return <ServiceSkeleton />;
 
@@ -98,13 +105,7 @@ export default function ServicePage() {
             </IconCircle>
           }
           title="Agendar la cita"
-          subtitle={
-            next?.status === "before" && advice.suggestedDate && advice.soon
-              ? `Sugerida: ${fullDate(advice.suggestedDate, today)}`
-              : next?.status === "open" && next.closes
-                ? `Cualquier día hasta el ${dayMonth(next.closes, today)}`
-                : "Anota fecha, hora y taller para tenerla a la vista"
-          }
+          subtitle={apptHint}
         />
       )}
 
@@ -113,7 +114,7 @@ export default function ServicePage() {
         <Card>
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="t-heading">Cuándo ir</h2>
-            <span className="t-label">{CONFIDENCE[proj.confidence]}</span>
+            <span className="t-label">Servicio de {num(next.km)} km</span>
           </div>
           <ol className="mt-5 flex flex-col">
             {(
@@ -128,20 +129,33 @@ export default function ServicePage() {
                   <span className="t-label block">{label}</span>
                   <span className="block text-[15px] font-semibold">{num(km)} km</span>
                 </span>
-                <span
-                  className={`min-w-0 flex-1 text-right first-letter:uppercase ${i === 1 ? "n-sm" : "text-[17px] font-medium"}`}
-                >
-                  {reached ? "Ya llegaste" : date ? compactDate(date, today) : "A más de 3 años"}
-                </span>
+                {(() => {
+                  // Dentro del margen, siempre el día; antes, con la exactitud que da la distancia.
+                  const when = reached || !date
+                    ? null
+                    : current >= next.fromKm
+                      ? exactFor(date, km - current, today, proj.confidence)
+                      : whenFor(date, today, proj.confidence);
+                  const big = i === 1 && (!when || when.tier === "day");
+                  return (
+                    <span className="min-w-0 flex-1 text-right">
+                      <span
+                        className={`block first-letter:uppercase ${big ? "n-sm" : i === 1 ? "text-[17px] font-semibold leading-snug" : "text-[17px] font-medium leading-snug"}`}
+                      >
+                        {reached ? "Ya llegaste" : when ? when.short : "A más de 3 años"}
+                      </span>
+                      {when && (
+                        <span className={`t-label mt-0.5 block ${when.strong ? "text-ink" : ""}`}>{when.label}</span>
+                      )}
+                    </span>
+                  );
+                })()}
               </li>
             ))}
           </ol>
           <p className="t-caption mt-4">
-            A {num(proj.kmPerDayEwma, 1)} km al día, con {proj.dataPoints} lecturas.
-            {next.targetEarly && next.targetLate && next.targetEarly !== next.targetLate && current < next.km
-              ? ` Según cómo ruedes, los ${num(next.km)} km caen entre el ${dayMonth(next.targetEarly, today)} y el ${dayMonth(next.targetLate, today)}.`
-              : ""}{" "}
-            Margen de ±{num(proj.toleranceKm)} km.
+            A {num(proj.kmPerDayEwma, 1)} km al día, con {proj.dataPoints} lecturas. Mientras más cerca, más exacta la
+            fecha: al entrar al margen te doy el día, con su margen de error. Margen del servicio: ±{num(proj.toleranceKm)} km.
           </p>
           {stale && (
             <p className="t-caption mt-2 font-semibold text-ink">
@@ -185,7 +199,9 @@ export default function ServicePage() {
                   : current >= w.km
                     ? `Pasaste por ${num(current - w.km)} km`
                     : w.target
-                      ? `Hacia el ${compactDate(w.target, "0000")}`
+                      ? current >= w.fromKm
+                        ? dayShort(w.target, today)
+                        : whenFor(w.target, today).short
                       : `Faltan ${num(w.km - current)} km`
               }
               trailing={<Pill tone={tone}>{label}</Pill>}

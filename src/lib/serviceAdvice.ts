@@ -1,6 +1,7 @@
 import type { ServiceAppointment } from "@/types";
 import type { ServiceProjection } from "@/lib/serviceProjection";
-import { compactDate, dayMonth, daysBetween, fullDate, longDate, mondayOf, num } from "@/lib/format";
+import { dayMonth, daysBetween, longDate, mondayOf, num } from "@/lib/format";
+import { dayLong, dayShort, whenFor } from "@/lib/serviceWhen";
 
 export interface ServiceAdvice {
   /** Una línea: qué hacer */
@@ -71,13 +72,19 @@ export function serviceAdvice(
     };
   }
   if (w.status === "open") {
+    const beforeIdeal = !!w.target && p.kmRemaining > 0;
     return {
       ...base, tone: "ok",
       headline: "Ya puedes ir al servicio",
-      brief: w.closes ? `Tienes hasta el ${compactDate(w.closes, today)}` : `Dentro del margen de los ${num(w.km)} km`,
-      detail: w.closes
-        ? `Estás dentro del margen (${range}). Al ritmo actual lo pasarías hacia el ${dayMonth(w.closes, today)}.`
-        : `Estás dentro del margen (${range}).`,
+      // Dentro del margen ya se da el día: lo ideal mientras no llegues a los km; después, hasta cuándo.
+      brief: beforeIdeal
+        ? `Lo ideal: ${dayShort(w.target!, today)}`
+        : w.closes ? `Tienes hasta el ${dayShort(w.closes, today)}` : `Dentro del margen de los ${num(w.km)} km`,
+      detail: beforeIdeal
+        ? `Llegas a los ${num(w.km)} km el ${dayLong(w.target!, today)}${w.closes ? `; pasarías los ${num(w.toKm)} hacia el ${dayLong(w.closes, today)}` : ""}.`
+        : w.closes
+          ? `Estás dentro del margen (${range}). Pasarías los ${num(w.toKm)} hacia el ${dayLong(w.closes, today)}.`
+          : `Estás dentro del margen (${range}).`,
     };
   }
   if (!w.target) {
@@ -93,15 +100,25 @@ export function serviceAdvice(
     return {
       ...base, tone: "ok",
       headline: `Vas bien: faltan ${num(p.kmRemaining)} km`,
-      brief: `Próximo servicio hacia el ${compactDate(w.target, today)}`,
-      detail: `Llegas a los ${num(w.km)} km hacia el ${fullDate(w.target, today)}. Te aviso aquí cuando convenga agendar.`,
+      brief: `Próximo servicio ${whenFor(w.target, today).phrase}`,
+      detail: `Llegas a los ${num(w.km)} km ${whenFor(w.target, today).phrase}. Cuando pases los ${num(w.fromKm)} km te doy el día.`,
+    };
+  }
+  // Ya toca moverse pero aún no entras al margen: la fecha va con la exactitud que da la distancia.
+  const t = whenFor(w.target, today);
+  if (t.tier === "months" || t.tier === "twoHalves") {
+    return {
+      ...base, tone: "info",
+      headline: "Ya puedes ir viendo tu cita",
+      brief: `Llegas a los ${num(w.km)} km ${t.phrase}`,
+      detail: `Llegas a los ${num(w.km)} km ${t.phrase}. Cuando pases los ${num(w.fromKm)} km te doy el día.`,
     };
   }
   const monday = mondayOf(w.target);
   return {
     ...base, tone: "info",
-    brief: `Llegas a los ${num(w.km)} km el ${compactDate(w.target, today)}`,
+    brief: `Llegas a los ${num(w.km)} km ${t.phrase}`,
     headline: monday <= today ? "Agenda para esta semana" : `Agenda para la semana del ${dayMonth(monday, today)}`,
-    detail: `Llegas a los ${num(w.km)} km hacia el ${fullDate(w.target, today)}.${w.opens ? ` Puedes ir desde el ${dayMonth(w.opens, today)}.` : ""}`,
+    detail: `Llegas a los ${num(w.km)} km ${t.phrase}.${w.opens ? ` Puedes ir desde el ${dayMonth(w.opens, today)}.` : ""}`,
   };
 }
