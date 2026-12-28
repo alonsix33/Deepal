@@ -104,6 +104,8 @@ export interface Settings {
   palette?: PaletteId;
   homeVariant?: HomeVariant;
   serviceAppointment?: ServiceAppointment | null;
+  /** Cada cuántos meses toca el servicio programado (12 si no se cambió) */
+  serviceMonths?: number;
 }
 
 export type PaletteId = "2" | "3" | "9";
@@ -148,12 +150,11 @@ export const CHARGE_TYPES: Record<Charge["chargeType"], string> = {
   DC_50kW: "DC 50kW+ (Ultra Rápido)",
 };
 
-export const SERVICE_TYPES = [
-  "Primer servicio (5,000 km)",
-  "Segundo servicio (10,000 km)",
-  "Tercer servicio (20,000 km)",
-  "Cuarto servicio (30,000 km)",
-  "Quinto servicio (40,000 km)",
+/** El mantenimiento de garantía: es el que reinicia la cuenta de km y de meses. */
+export const PLAN_SERVICE = "Servicio programado";
+
+export const SERVICE_TYPES: string[] = [
+  PLAN_SERVICE,
   "Cambio de aceite",
   "Rotación de llantas",
   "Frenos",

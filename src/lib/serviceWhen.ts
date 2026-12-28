@@ -1,4 +1,4 @@
-import { compactDate, daysBetween, fullDate, monthName, monthShort } from "@/lib/format";
+import { compactDate, daysBetween, fullDate, monthName, monthShort, num, shortDate } from "@/lib/format";
 import type { ServiceProjection, ServiceWindow } from "@/lib/serviceProjection";
 
 /**
@@ -149,6 +149,65 @@ export function exactFor(date: string, kmAway: number, today: string, quality: Q
   return { ...base, phrase: `${strong ? "el" : "hacia el"} ${dayLong(date, today)}`, label, strong, marginDays: margin };
 }
 
+// ── Avance del ciclo, en la unidad que manda ──
+
+export interface ServiceCycle {
+  reason: "time" | "km";
+  /** 0 a 1 */
+  done: number;
+  /** Lo que falta (o el atraso): "52" + "días por delante" */
+  amount: string;
+  unit: string;
+  start: string;
+  end: string;
+  /** Faltan menos de 100 días (o ya se pasó): el Inicio lo dice */
+  near: boolean;
+  /** "Faltan 52 días" o, si mandan los km, "Faltan unos 26 días" */
+  left: string;
+}
+
+const NEAR_CYCLE_DAYS = 100;
+
+export function serviceCycle(p: ServiceProjection, today: string): ServiceCycle | null {
+  const w = p.next;
+  if (!w) return null;
+  if (w.reason === "km") {
+    const over = p.currentOdometer - w.km;
+    // Los km mandan porque llegan antes del plazo, así que hay fecha.
+    const kmDays = Math.max(1, daysBetween(today, w.target ?? w.dueDate));
+    return {
+      reason: "km",
+      done: Math.min(1, Math.max(0, (p.currentOdometer - w.since.odometer) / (w.km - w.since.odometer))),
+      amount: num(Math.abs(over)), unit: over > 0 ? "km de más" : "km por rodar",
+      start: num(w.since.odometer), end: num(w.km),
+      near: over >= 0 || kmDays < NEAR_CYCLE_DAYS,
+      // También en días: es una proyección, por eso «unos».
+      left: over >= 0 ? "Te toca ya"
+        : p.estimatedOdometer >= w.km ? "Anota el odómetro"
+        : kmDays === 1 ? "Falta 1 día" : `Faltan unos ${kmDays} días`,
+    };
+  }
+  const d = daysBetween(today, w.dueDate);
+  const n = Math.abs(d);
+  const dias = n === 1 ? "día" : "días";
+  return {
+    reason: "time",
+    done: Math.min(1, Math.max(0, daysBetween(w.since.date, today) / daysBetween(w.since.date, w.dueDate))),
+    amount: String(n), unit: d < 0 ? `${dias} de atraso` : `${dias} por delante`,
+    start: shortDate(w.since.date, "0000"), end: shortDate(w.dueDate, "0000"),
+    near: d < NEAR_CYCLE_DAYS,
+    left: d < 0 ? `${n} ${dias} de atraso` : d === 0 ? "Te toca hoy" : n === 1 ? "Falta 1 día" : `Faltan ${n} días`,
+  };
+}
+
+/** Qué dice la fila, con o sin fecha */
+export function rowText(r: Pick<RowView, "state" | "when">, hasRate: boolean): string {
+  if (r.state === "reached") return "Ya llegaste";
+  if (r.state === "probable") return "Quizás ya llegaste";
+  if (r.when) return r.when.short;
+  return hasRate ? "A más de 3 años" : "Faltan lecturas";
+}
+
 // ── La vista completa del próximo servicio: la usan la pantalla Servicio y el aviso ──
 
 export interface RowView {
@@ -216,6 +275,8 @@ export function serviceView(proj: ServiceProjection, today: string): ServiceView
     if (safeBy < today) safeBy = today;
     // No se pasan los 5,500 antes de los 5,000: el día seguro no va antes del ideal.
     if (rows[1].state === "date" && w.target && safeBy < w.target) safeBy = w.target;
+    // El plazo en meses también manda, y ese es fijo.
+    if (safeBy > w.dueDate) safeBy = w.dueDate;
   }
 
   return {

@@ -276,20 +276,14 @@ equivalentTrees = co2Avoided / 22
 
 ## Proyección de Mantenimiento
 
-```
-hitos = [5000, 10000, 20000, 30000, 40000, ...]
+Cada servicio programado toca a los **10,000 km o 12 meses, lo que llegue primero**
+(plan confirmado por el taller el 28-dic-2026). Se cuenta desde la compra o desde el
+último «Servicio programado» registrado. Los meses se cambian en Ajustes.
 
-kmPerDayEWMA (α=0.35):
-  Para cada par de registros de odómetro consecutivos:
-    kmPerDay = (km2 − km1) / daysBetween
-  EWMA = último * (1−α) + nuevo * α
-
-earlyDate  → hito en kmPerDayP75 (usuario más activo)
-expectedDate → hito en kmPerDayEWMA (ritmo actual)
-lateDate   → hito en kmPerDayP25 (usuario menos activo)
-
-confidence: "high" (≥10 puntos), "medium" (5-9), "low" (2-4), "none" (<2)
-```
+- Por tiempo: fecha fija (`dueDate`), sin margen de error.
+- Por km: proyección con el ritmo reciente (`lib/serviceProjection.ts`); la garantía
+  acepta ±500 km y la exactitud con que se dice la fecha sale de `lib/serviceWhen.ts`.
+- `reason` dice cuál manda. Pruebas: `npm run test:servicio`.
 
 ---
 

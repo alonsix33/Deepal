@@ -4,9 +4,10 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TrashIcon } from "@phosphor-icons/react";
 import { useStore } from "@/store/useStore";
-import { SERVICE_TYPES, type Service } from "@/types";
+import { PLAN_SERVICE, SERVICE_TYPES, type Service } from "@/types";
 import { Button, Field, Picker, Sheet, SubScreen, type PickerOption } from "@/components/ui/kit";
-import { shortDate } from "@/lib/format";
+import { daysBetween, shortDate } from "@/lib/format";
+import { isPlanService } from "@/lib/serviceProjection";
 import { apiDate, num, parseDecimal, soles } from "@/lib/format";
 import { todayLocalISO } from "@/lib/utils";
 import { revealFirstError, toast } from "@/lib/toast";
@@ -16,7 +17,7 @@ const OTHER = "Otro";
 export function ServiceForm({ service }: { service?: Service }) {
   const router = useRouter();
   const editing = !!service;
-  const { services, vehicle, addServiceAsync, updateServiceAsync, deleteServiceAsync } = useStore();
+  const { services, vehicle, settings, updateSettings, addServiceAsync, updateServiceAsync, deleteServiceAsync } = useStore();
 
   const providers = useMemo(
     () => [...new Set(services.map((s) => s.provider).filter((p): p is string => !!p))].slice(0, 12),
@@ -28,16 +29,15 @@ export function ServiceForm({ service }: { service?: Service }) {
     const lastDone = (t: string) =>
       services.filter((x) => x.serviceType === t).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     const types = SERVICE_TYPES.filter((t) => t !== OTHER);
-    const next = types.find((t) => /\([\d,]+ km\)/.test(t) && !lastDone(t));
     return types.map((t) => {
       const done = lastDone(t);
       return {
         value: t,
-        hint: done ? `Última vez: ${shortDate(done.date, todayLocalISO())}` : t === next ? "Es el que te toca" : undefined,
+        hint: done ? `Última vez: ${shortDate(done.date, todayLocalISO())}` : t === PLAN_SERVICE ? "Reinicia la cuenta de km y meses" : undefined,
       };
     });
   }, [services]);
-  const suggested = typeOptions.find((o) => o.hint === "Es el que te toca")?.value ?? "";
+  const suggested = PLAN_SERVICE;
 
   const [type, setType] = useState(service ? service.serviceType : suggested);
   const [cost, setCost] = useState(service ? String(service.costPEN) : "");
@@ -54,6 +54,9 @@ export function ServiceForm({ service }: { service?: Service }) {
   const save = async () => {
     const errs: Record<string, string> = {};
     if (!typeName) errs.type = "Elige qué servicio fue";
+    // El plazo de la garantía se cuenta desde esta fecha: un año mal tecleado lo mueve entero.
+    if (date > todayLocalISO()) errs.date = "Aún no llega ese día";
+    else if (date < vehicle.purchaseDate.slice(0, 10)) errs.date = "Es antes de comprar el auto";
     const odo = parseInt(odometer, 10) || 0;
     // Odómetro opcional: vacío = no se anota lectura (anotar el valor anterior con fecha nueva
     // le diría a la proyección que el auto no se movió).
@@ -78,7 +81,11 @@ export function ServiceForm({ service }: { service?: Service }) {
         toast.ok("Servicio actualizado");
       } else {
         await addServiceAsync(payload);
-        toast.ok("Servicio guardado");
+        // La cita ya se cumplió: si se queda, el aviso la leería como una cita para el próximo.
+        const appt = settings.serviceAppointment;
+        const used = !!appt && isPlanService(typeName) && Math.abs(daysBetween(date, appt.date)) <= 45;
+        if (used) updateSettings({ serviceAppointment: null });
+        toast.ok(used ? "Servicio guardado y cita cumplida" : "Servicio guardado");
       }
       router.replace("/maintenance");
     } catch {
@@ -144,14 +151,14 @@ export function ServiceForm({ service }: { service?: Service }) {
       </div>
 
       <div className="flex gap-3">
-        <Field kind="date" label="Fecha" value={date} onChange={setDate} required />
+        <Field kind="date" label="Fecha" value={date} onChange={setDate} required error={errors.date} />
         <Field
           kind="integer"
           label="Odómetro (km)"
           value={odometer}
           onChange={setOdometer}
           placeholder={vehicle.currentOdometer ? num(vehicle.currentOdometer) : "Opcional"}
-          hint="Opcional"
+          hint={isPlanService(typeName) ? "Desde aquí se cuentan los 10,000" : "Opcional"}
           error={errors.odometer}
         />
       </div>

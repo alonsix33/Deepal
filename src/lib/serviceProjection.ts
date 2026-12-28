@@ -21,8 +21,14 @@ export interface Reading {
 }
 
 export interface ServiceWindow {
-  /** Kilometraje del servicio (5,000, 10,000…) */
+  /** Kilometraje en que toca por km: el del servicio anterior (o la compra) + 10,000 */
   km: number;
+  /** Día en que toca por tiempo: el del servicio anterior (o la compra) + los meses del plan */
+  dueDate: string;
+  /** Cuál de los dos llega primero */
+  reason: "time" | "km";
+  /** De dónde se cuenta este ciclo */
+  since: { date: string; odometer: number };
   /** Desde y hasta qué km lo acepta la garantía (± margen) */
   fromKm: number;
   toKm: number;
@@ -59,6 +65,8 @@ export interface ServiceProjection {
   /** Días desde la última lectura y odómetro estimado hoy */
   daysSinceReading: number;
   estimatedOdometer: number;
+  /** Meses entre servicios programados */
+  intervalMonths: number;
   toleranceKm: number;
   confidence: "high" | "medium" | "low" | "none";
   dataPoints: number;
@@ -72,12 +80,28 @@ const HALF_LIFE_DAYS = 45;
 const MAX_PROJECTION_DAYS = 365 * 3;
 const DAY = 86_400_000;
 
-/** Plan: 5,000 → 10,000 → 20,000 → 30,000 → … */
-export function getAllServiceMilestones(upToKm: number): number[] {
-  // Plan de la libreta de mantenimiento: 5,000, 10,000 y luego cada 10,000 km.
-  const milestones = [5_000, 10_000];
-  for (let next = 20_000; next <= upToKm; next += 10_000) milestones.push(next);
-  return milestones;
+/** Plan confirmado por el taller (28-dic-2026): cada 10,000 km o 12 meses, lo que llegue primero. */
+export const SERVICE_INTERVAL_KM = 10_000;
+export const SERVICE_INTERVAL_MONTHS = 12;
+const UPCOMING = 4;
+
+/**
+ * Solo el servicio programado reinicia la cuenta. Nombre exacto: el campo acepta texto
+ * libre y «Rotación de llantas (10,000 km)» no puede correr el plazo de la garantía.
+ */
+const PLAN_NAMES = new Set([
+  "servicio programado",
+  // Nombres de antes del 28-dic-2026
+  "primer servicio (5,000 km)", "segundo servicio (10,000 km)", "tercer servicio (20,000 km)",
+  "cuarto servicio (30,000 km)", "quinto servicio (40,000 km)",
+]);
+export const isPlanService = (type: string) => PLAN_NAMES.has(type.trim().toLowerCase());
+
+/** Misma fecha, `n` meses después; si el mes no tiene ese día (31, 29 feb), el último del mes. */
+export function addMonths(date: string, n: number): string {
+  const [y, m, d] = date.slice(0, 10).split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, lastDay))).toISOString().slice(0, 10);
 }
 
 const toDay = (iso: string) => {
@@ -156,7 +180,9 @@ export function computeServiceProjection(
   fuelUps: FuelUp[],
   services: Service[],
   odometerLogs: OdometerLog[] = [],
-  today: string = new Date().toISOString().slice(0, 10)
+  today: string = new Date().toISOString().slice(0, 10),
+  months: number = SERVICE_INTERVAL_MONTHS,
+  intervalKm: number = SERVICE_INTERVAL_KM
 ): ServiceProjection {
   const raw: Reading[] = [
     ...charges.filter((c) => (c.odometerEnd ?? 0) > 0).map((c) => ({ date: c.date, odometer: c.odometerEnd! })),
@@ -187,38 +213,53 @@ export function computeServiceProjection(
     return fromDay(Math.max(todayDay, anchor.day + Math.round(days)));
   };
 
-  const doneBy = (m: number) =>
-    services.find(
-      (s) =>
-        Math.abs(s.odometer - m) <= tol ||
-        s.serviceType.includes(`(${m.toLocaleString("en-US")} km)`)
-    );
+  // Un servicio anotado sin odómetro toma la última lectura hasta ese día.
+  const kmOf = (s: Service) =>
+    s.odometer > 0 ? s.odometer : points.filter((p) => p.day <= toDay(s.date)).at(-1)?.odometer ?? vehicle.odometerStart;
+  const estAt = (iso: string) => Math.round(Math.max(current, anchor.odometer + rate * Math.max(0, toDay(iso) - anchor.day)));
 
-  const windows: ServiceWindow[] = getAllServiceMilestones(Math.max(30_000, current + 20_000)).map((km) => {
-    const fromKm = Math.max(0, km - tol);
+  const makeWindow = (since: ServiceWindow["since"], doneBy: ServiceWindow["doneBy"]): ServiceWindow => {
+    const km = since.odometer + intervalKm;
+    const fromKm = km - tol;
     const toKm = km + tol;
+    const dueDate = addMonths(since.date, months);
+    const target = dateFor(km, rate);
     return {
-      km,
-      fromKm,
-      toKm,
+      km, fromKm, toKm, dueDate, since,
+      // Pasado el plazo en meses manda el tiempo, salvo que también se haya pasado el margen de km.
+      reason: current > toKm || (today <= dueDate && (current >= km || (target !== null && target < dueDate))) ? "km" : "time",
       opens: dateFor(fromKm, rate),
-      target: dateFor(km, rate),
+      target,
       closes: dateFor(toKm, rate),
       targetEarly: dateFor(km, high),
       targetLate: dateFor(km, low),
-      status: current > toKm ? "late" : current >= fromKm ? "open" : "before",
-      done: !!doneBy(km),
-      doneBy: (() => {
-        const s = doneBy(km);
-        return s ? { id: s.id, date: s.date, odometer: s.odometer } : null;
-      })(),
+      status: current > toKm || today > dueDate ? "late" : current >= fromKm ? "open" : "before",
+      done: !!doneBy,
+      doneBy,
     };
-  });
+  };
 
-  const next = windows.find((w) => !w.done) ?? null;
-  const nextServiceKm = next?.km ?? windows[windows.length - 1].km;
-  const prevWindow = next ? windows[windows.indexOf(next) - 1] : undefined;
-  const cycleStartKm = Math.min(current, prevWindow ? prevWindow.doneBy?.odometer || prevWindow.km : 0);
+  // Una fecha futura o anterior a la compra es un error de tipeo: no mueve el plazo.
+  const bought = vehicle.purchaseDate.slice(0, 10);
+  const plan = services.filter((s) => isPlanService(s.serviceType) && s.date.slice(0, 10) <= today && s.date.slice(0, 10) >= bought);
+  const windows: ServiceWindow[] = [];
+  let since = { date: bought, odometer: Math.max(0, vehicle.odometerStart) };
+  for (const s of plan.sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    const at = { date: s.date.slice(0, 10), odometer: kmOf(s) };
+    windows.push(makeWindow(since, { id: s.id, ...at }));
+    since = at;
+  }
+  // Los que vienen: cada uno se cuenta desde el día en que tocaría el anterior.
+  for (let i = 0; i < UPCOMING; i++) {
+    const w = makeWindow(since, null);
+    windows.push(w);
+    const day = w.reason === "km" ? w.target ?? today : w.dueDate;
+    since = { date: day < today ? today : day, odometer: w.reason === "km" ? Math.max(w.km, estAt(day)) : estAt(day) };
+  }
+
+  const next = windows.find((w) => !w.done)!;
+  const nextServiceKm = next.km;
+  const cycleStartKm = Math.min(current, next.since.odometer);
   const daysSinceReading = last ? Math.max(0, todayDay - last.day) : 0;
 
   const recent60 = points.filter((p) => todayDay - p.day <= 60).length;
@@ -234,16 +275,17 @@ export function computeServiceProjection(
     kmPerDayEwma: Math.round(rate * 10) / 10,
     kmPerDayLow: Math.round(low * 10) / 10,
     kmPerDayHigh: Math.round(high * 10) / 10,
-    expectedDate: next?.target ?? null,
+    expectedDate: next.reason === "time" ? next.dueDate : next.target,
     next,
     windows,
     lastReading: last ? { date: fromDay(last.day), odometer: last.odometer } : null,
     daysSinceReading,
     estimatedOdometer: Math.round(anchor.odometer + rate * Math.max(0, todayDay - anchor.day)),
+    intervalMonths: months,
     toleranceKm: tol,
     confidence,
     dataPoints: points.length,
     windowDays: span,
-    isOverdue: next ? next.status === "late" : false,
+    isOverdue: next.status === "late",
   };
 }

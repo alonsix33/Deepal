@@ -5,11 +5,13 @@ import Link from "next/link";
 import { Fit, ProjectionBar, TopBar } from "@/components/ui/kit";
 import { RollingNumber } from "@/components/ui/RollingNumber";
 import { daysBetween, num, longDate } from "@/lib/format";
+import { serviceCycle } from "@/lib/serviceWhen";
 import { Latest, QuickActions, SavedSpentTiles, serviceSentence, type Car } from "./shared";
 
 /** Home B del handoff: "Estado del auto". */
 export function HomeClasico({ car, onOdometer }: { car: Car; onOdometer: () => void }) {
   const { vehicle, projection } = car;
+  const cycle = serviceCycle(car.projection, car.today);
   const sinceCharge = car.lastChargeDate ? daysBetween(car.lastChargeDate, car.today) : null;
   return (
     <main style={{ paddingBottom: "var(--nav-space)" }}>
@@ -52,16 +54,16 @@ export function HomeClasico({ car, onOdometer }: { car: Car; onOdometer: () => v
         <Link href="/maintenance" className="card pressable block">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="t-heading">Próximo servicio</h2>
-            <span className="t-label">a los {num(projection.nextServiceKm)} km</span>
+            <span className="t-label">{cycle?.reason === "time" ? `por tiempo, el ${cycle.end}` : `a los ${cycle?.end} km`}</span>
           </div>
           <p className="mt-4 flex items-baseline gap-2">
-            <span className="n-lg">{num(projection.kmRemaining)}</span>
-            <span className="n-unit text-muted">km por rodar</span>
+            <span className="n-lg">{cycle?.amount}</span>
+            <span className="n-unit text-muted">{cycle?.unit}</span>
           </p>
           <div className="mt-4">
-            <ProjectionBar from={projection.cycleStartKm} done={vehicle.currentOdometer} total={projection.nextServiceKm} label="Avance hacia el próximo servicio" />
+            <ProjectionBar done={(cycle?.done ?? 0) * 100} total={100} label="Avance hacia el próximo servicio" />
           </div>
-          <p className="t-label mt-4">{serviceSentence(car)} La parte rayada es proyección.</p>
+          <p className="t-label mt-4">{serviceSentence(car)}</p>
         </Link>
         <SavedSpentTiles car={car} />
         <Latest car={car} />

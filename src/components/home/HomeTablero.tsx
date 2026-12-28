@@ -4,6 +4,7 @@ import { PencilSimpleIcon } from "@phosphor-icons/react";
 import { Fit, TopBar } from "@/components/ui/kit";
 import { RollingNumber } from "@/components/ui/RollingNumber";
 import { daysBetween, num, soles, longDate } from "@/lib/format";
+import { serviceCycle } from "@/lib/serviceWhen";
 import { Latest, QuickActions, SavedSpentTiles, ServiceRow, type Car } from "./shared";
 
 // Arco de 240°: de 150° a 390° (sentido horario)
@@ -30,9 +31,9 @@ function arc(from: number, to: number) {
 export function HomeTablero({ car, onOdometer }: { car: Car; onOdometer: () => void }) {
   const { vehicle, projection, totals } = car;
   const sinceCharge = car.lastChargeDate ? daysBetween(car.lastChargeDate, car.today) : null;
-  const target = projection.nextServiceKm;
-  const prev = projection.cycleStartKm;
-  const frac = Math.min(1, Math.max(0, (vehicle.currentOdometer - prev) / (target - prev)));
+  // El aro avanza en lo que manda: días si el plazo llega primero, km si no.
+  const cycle = serviceCycle(projection, car.today);
+  const frac = cycle?.done ?? 0;
   const len = (SWEEP / 360) * 2 * Math.PI * R;
   const ticks = Array.from({ length: 11 }, (_, i) => START + (SWEEP * i) / 10);
 
@@ -84,13 +85,10 @@ export function HomeTablero({ car, onOdometer }: { car: Car; onOdometer: () => v
             </Fit>
             <span className="n-unit mt-1 text-accent">km</span>
           </span>
-          <span className="absolute inset-x-0 bottom-0 flex justify-between px-1">
-            <span className="t-caption">{num(prev)}</span>
-            <span className="t-body font-semibold">
-              {projection.isOverdue ? "Servicio pendiente" : `Faltan ${num(projection.kmRemaining)} km`}
-            </span>
-            <span className="t-caption">{num(target)}</span>
-          </span>
+          {/* Lejos, el aro basta; el texto sale cuando ya conviene tenerlo presente. */}
+          {cycle?.near && (
+            <span className="t-body absolute inset-x-0 bottom-0 whitespace-nowrap text-center font-semibold">{cycle.left}</span>
+          )}
         </button>
 
         <dl
