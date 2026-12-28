@@ -801,13 +801,9 @@ export const useStore = create<AppState>()(
         const averageCostPerKm =
           totalKmDriven > 0 ? totalEnergyCost / totalKmDriven : 0;
 
-        // Next service: Option B schedule — 5k, 10k, 20k, 30k, 40k ...
+        // Solo por km, cada 10,000. El plazo en meses lo calcula lib/serviceProjection.
         const current = state.vehicle.currentOdometer;
-        let nextMilestone: number;
-        if (current < 5_000) nextMilestone = 5_000;
-        else if (current < 10_000) nextMilestone = 10_000;
-        else nextMilestone = Math.ceil((current + 1) / 10_000) * 10_000;
-        const nextServiceKm = Math.max(0, nextMilestone - current);
+        const nextServiceKm = Math.ceil((current + 1) / 10_000) * 10_000 - current;
 
         return {
           totalKmDriven,

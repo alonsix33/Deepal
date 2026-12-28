@@ -40,13 +40,9 @@ export async function GET() {
     const averageCostPerKm =
       totalKmDriven > 0 ? totalEnergyCost / totalKmDriven : 0;
 
-    // Next service: Option B — 5k, 10k, 20k, 30k, 40k ...
+    // Solo por km, cada 10,000. El plazo en meses lo calcula lib/serviceProjection.
     const cur = vehicle.currentOdometer;
-    let nextMilestone: number;
-    if (cur < 5_000) nextMilestone = 5_000;
-    else if (cur < 10_000) nextMilestone = 10_000;
-    else nextMilestone = Math.ceil((cur + 1) / 10_000) * 10_000;
-    const nextServiceKm = Math.max(0, nextMilestone - cur);
+    const nextServiceKm = Math.ceil((cur + 1) / 10_000) * 10_000 - cur;
 
     return NextResponse.json({
       totalKmDriven,

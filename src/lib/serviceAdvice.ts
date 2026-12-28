@@ -1,5 +1,5 @@
 import type { ServiceAppointment } from "@/types";
-import type { ServiceProjection } from "@/lib/serviceProjection";
+import type { ServiceProjection, ServiceWindow } from "@/lib/serviceProjection";
 import { dayMonth, daysBetween, longDate, mondayOf, num } from "@/lib/format";
 import { addDays, dayLong, dayShort, serviceView, whenFor } from "@/lib/serviceWhen";
 
@@ -22,6 +22,67 @@ export interface ServiceAdvice {
   appointmentDays: number | null;
 }
 
+/** Criterio nuestro, no del taller: con más de un mes de anticipación el aviso pasa a ámbar. */
+const EARLY_DAYS = 30;
+/** Desde cuándo conviene ir separando la cita */
+const SOON_DAYS = 45;
+
+/** El plazo en meses llega antes que los km: la fecha es fija, no una proyección. */
+function timeAdvice(
+  p: ServiceProjection, w: ServiceWindow, base: Pick<ServiceAdvice, "soon" | "suggestedDate" | "appointmentHint" | "kmAtAppointment" | "appointmentDays">,
+  appt: ServiceAppointment | null, today: string, staleNote: string
+): ServiceAdvice {
+  const left = daysBetween(today, w.dueDate);
+  const plural = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
+  const due = dayLong(w.dueDate, today);
+  const kmAt = (days: number) => Math.round(p.estimatedOdometer + p.kmPerDayEwma * Math.max(0, days));
+  // Los talleres no atienden domingo: se sugiere el sábado anterior.
+  const sunday = new Date(`${w.dueDate}T12:00:00Z`).getUTCDay() === 0;
+  const suggested = sunday && left > 0 ? addDays(w.dueDate, -1) : w.dueDate;
+  const b = { ...base, soon: left <= SOON_DAYS || w.status !== "before", suggestedDate: left < 0 ? today : suggested };
+
+  if (appt) {
+    const days = daysBetween(today, appt.date);
+    const headline = `Cita ${days === 0 ? "hoy" : days === 1 ? "mañana" : `el ${longDate(appt.date)}`}${appt.time ? `, ${appt.time}` : ""}`;
+    const km = kmAt(days);
+    const at = { ...b, headline, kmAtAppointment: p.kmPerDayEwma > 0 ? km : null };
+    const before = daysBetween(appt.date, w.dueDate);
+    if (before < 0) {
+      return {
+        ...at, tone: left < 0 ? "danger" : "warn", brief: `${plural(-before)} después de tu fecha límite`,
+        detail: `Los ${p.intervalMonths} meses se cumplen el ${due}.${days === 0 ? " Es lo más pronto posible: ve hoy." : left < 0 ? " Conviene adelantarla lo antes posible." : " Adelántala para no pasarte."}`,
+      };
+    }
+    if (before > EARLY_DAYS && km < w.fromKm) {
+      return {
+        ...at, tone: "warn", brief: "Puede ser muy pronto: confirma con el taller",
+        detail: `Irías ${plural(before)} antes de cumplir los ${p.intervalMonths} meses y con unos ${num(km)} km. Pregunta si ya te lo hacen.`,
+      };
+    }
+    return {
+      ...at, tone: "ok", brief: before === 0 ? "Justo en tu fecha" : `${plural(before)} antes de tu fecha límite`,
+      // Cuántos días antes lo aceptan no está en el papel: se dice.
+      detail: `Llegas a tiempo: los ${p.intervalMonths} meses se cumplen el ${due}.${before > 0 && km < w.fromKm ? " Al agendar, confirma que te lo hacen antes de esa fecha." : ""}`,
+    };
+  }
+  if (left < 0) {
+    return {
+      ...b, tone: "danger", headline: "Agenda el servicio cuanto antes",
+      brief: `Te tocaba el ${dayShort(w.dueDate, today)}`,
+      detail: `Los ${p.intervalMonths} meses se cumplieron el ${due}, hace ${plural(-left)}.`,
+      appointmentHint: "Mejor cuanto antes",
+    };
+  }
+  const reach = p.kmPerDayEwma > 0 && kmAt(left) < w.km ? ` A tu ritmo llegarías con unos ${num(Math.floor(kmAt(left) / 100) * 100)} km, antes de los ${num(w.km)}.` : "";
+  const detail = `Te toca por tiempo: cumples ${p.intervalMonths} meses el ${due}.${reach}${staleNote}`;
+  return {
+    ...b, detail, brief: left === 0 ? `Hoy cumples los ${p.intervalMonths} meses` : `Te toca el ${dayShort(w.dueDate, today)}`,
+    tone: left <= 7 ? "warn" : b.soon ? "info" : "ok",
+    headline: left === 0 ? "Te toca hoy" : left <= 7 ? `${left === 1 ? "Falta 1 día" : `Faltan ${left} días`} para tu servicio` : b.soon ? "Ya puedes agendar tu cita" : `Vas bien: faltan ${left} días`,
+    appointmentHint: b.soon ? `A más tardar el ${due}` : base.appointmentHint,
+  };
+}
+
 const DEFAULT_HINT = "Anota fecha, hora y taller para tenerla a la vista";
 
 /**
@@ -31,6 +92,21 @@ const DEFAULT_HINT = "Anota fecha, hora y taller para tenerla a la vista";
  * de `serviceView`, la misma vista que dibuja la tarjeta «Cuándo ir».
  */
 export function serviceAdvice(
+  p: ServiceProjection,
+  appt: ServiceAppointment | null | undefined,
+  today: string
+): ServiceAdvice {
+  const a = adviceFor(p, appt, today);
+  const w = p.next;
+  const left = w ? daysBetween(today, w.dueDate) : null;
+  // Mandan los km, pero el plazo en meses también está cerca: se nombra.
+  if (w?.reason === "km" && left != null && left >= 0 && left <= SOON_DAYS && a.tone !== "danger" && !a.detail.includes("meses")) {
+    return { ...a, detail: `${a.detail} Tope: cumples ${p.intervalMonths} meses el ${dayLong(w.dueDate, today)}.` };
+  }
+  return a;
+}
+
+function adviceFor(
   p: ServiceProjection,
   appt: ServiceAppointment | null | undefined,
   today: string
@@ -57,6 +133,8 @@ export function serviceAdvice(
   const safe = v.safeBy;
   const safeIsPast = safe != null && safe <= today;
 
+  if (w.reason === "time") return timeAdvice(p, w, base, active ? appt! : null, today, staleNote);
+
   if (active) {
     const when = days === 0 ? "hoy" : days === 1 ? "mañana" : `el ${longDate(appt!.date)}`;
     const headline = `Cita ${when}${appt!.time ? `, ${appt!.time}` : ""}`;
@@ -72,14 +150,18 @@ export function serviceAdvice(
       };
     }
     if (km > w.toKm) {
+      const limit = w.closes && w.closes < w.dueDate ? w.closes : w.dueDate;
       return {
         ...at, headline, tone: "danger", brief: `Llegarías con ${num(km)} km: pasado el margen`,
         detail: `Llegarías con unos ${num(km)} km, pasado el margen (${range}).${
           days === 0 ? " Es lo más pronto posible: ve hoy."
-          : w.closes ? w.closes <= today ? " Conviene adelantarla lo antes posible." : ` Conviene adelantarla antes del ${dayMonth(w.closes, today)}.`
-          : ""}`,
+          : limit <= today ? " Conviene adelantarla lo antes posible."
+          : limit === w.dueDate ? ` Además, los ${p.intervalMonths} meses se cumplen el ${dayMonth(limit, today)}: adelántala a más tardar a ese día.`
+          : ` Conviene adelantarla antes del ${dayMonth(limit, today)}.`}`,
       };
     }
+    // Dentro por km, pero después de cumplirse los meses.
+    if (appt!.date > w.dueDate) return timeAdvice(p, w, base, appt!, today, staleNote);
     // Dentro por km al ritmo de hoy, pero después del día seguro: si aceleras, los 5,500 llegan antes.
     // El día seguro nunca es anterior a hoy, así que una cita para hoy no cae aquí.
     if (safe && appt!.date > safe) {

@@ -4,9 +4,9 @@
 // Correr: npm run test:servicio
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { whenFor, exactFor, dayShort, dayLong, serviceView } from "@/lib/serviceWhen";
+import { whenFor, exactFor, dayShort, dayLong, serviceView, serviceCycle, rowText } from "@/lib/serviceWhen";
 import { serviceAdvice } from "@/lib/serviceAdvice";
-import { computeServiceProjection } from "@/lib/serviceProjection";
+import { computeServiceProjection, addMonths } from "@/lib/serviceProjection";
 
 const plus = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) + n)).toISOString().slice(0, 10);
 // Un texto "tiene día" si le queda algún número quitando los km.
@@ -128,7 +128,8 @@ test("exactFor con pocas o medianas lecturas", () => {
 });
 
 // ── Escenarios con la proyección real sobre lecturas sintéticas ──
-// Ritmo parejo: las fechas se pueden calcular a mano.
+// Ritmo parejo: las fechas se pueden calcular a mano. Aquí se prueba la rama por km,
+// con un ciclo de 5,000 km y sin plazo en meses que se cruce.
 function escenario(hoy, kmHoy, { ritmo = 20, appt = null, sinLeer = 0 } = {}) {
   const ultima = plus(hoy, -sinLeer);
   const compra = plus(ultima, -Math.round(kmHoy / ritmo));
@@ -136,12 +137,13 @@ function escenario(hoy, kmHoy, { ritmo = 20, appt = null, sinLeer = 0 } = {}) {
   const charges = [];
   for (let d = 0, km = 0; km <= kmHoy; d += 3, km = d * ritmo) charges.push({ date: plus(compra, d), odometerEnd: km });
   charges.push({ date: ultima, odometerEnd: kmHoy });
-  const proj = computeServiceProjection(vehicle, charges, [], [], [], hoy);
+  const proj = computeServiceProjection(vehicle, charges, [], [], [], hoy, 1200, 5000);
   return { proj, view: serviceView(proj, hoy), adv: serviceAdvice(proj, appt, hoy) };
 }
 // Proyección armada a mano: bordes exactos y target distinto de targetLate.
 const fake = (next, extra = {}) => ({
-  next: { km: 5000, fromKm: 4500, toKm: 5500, targetEarly: null, targetLate: null, done: false, doneBy: null, ...next },
+  intervalMonths: 12,
+  next: { km: 5000, fromKm: 4500, toKm: 5500, targetEarly: null, targetLate: null, dueDate: "2099-01-01", reason: "km", since: { date: "2026-02-18", odometer: 0 }, done: false, doneBy: null, ...next },
   currentOdometer: 4700, kmRemaining: 300, estimatedOdometer: 4700, kmPerDayEwma: 20,
   lastReading: { date: "2026-12-20", odometer: 4700 }, daysSinceReading: 0, confidence: "high", ...extra,
 });
@@ -416,4 +418,226 @@ test("a ritmo parejo, día a día: el día seguro nunca retrocede y la cita prel
       }
     }
   }
+});
+
+// ── El plan real: 10,000 km o 12 meses, lo que llegue primero ──
+const COMPRA = "2026-02-18";
+// Compra el 18 feb 2026 y ritmo parejo hasta hoy.
+function plan(hoy, { ritmo = 20, services = [], appt = null, meses, leidoHasta = hoy } = {}) {
+  const dias = Math.round((Date.parse(leidoHasta) - Date.parse(COMPRA)) / 864e5);
+  const charges = [];
+  for (let d = 0; d <= dias; d += 3) charges.push({ date: plus(COMPRA, d), odometerEnd: d * ritmo });
+  charges.push({ date: leidoHasta, odometerEnd: dias * ritmo });
+  const vehicle = { purchaseDate: COMPRA, odometerStart: 0, currentOdometer: dias * ritmo };
+  const proj = computeServiceProjection(vehicle, charges, [], services, [], hoy, meses);
+  return { proj, adv: serviceAdvice(proj, appt, hoy), cycle: serviceCycle(proj, hoy), view: serviceView(proj, hoy) };
+}
+const hecho = (date, odometer, serviceType = "Servicio programado") => ({ id: date, date, odometer, serviceType });
+
+test("sumar meses: fin de mes, bisiesto y cruce de año", () => {
+  assert.equal(addMonths("2026-02-18", 12), "2027-02-18");
+  assert.equal(addMonths("2026-08-31", 6), "2027-02-28");
+  assert.equal(addMonths("2028-02-29", 12), "2029-02-28");
+  assert.equal(addMonths("2026-12-31", 1), "2027-01-31");
+  assert.equal(addMonths("2026-11-30", 1), "2026-12-30");
+});
+
+test("a ritmo normal manda el tiempo, con fecha fija, y a los 5,000 km no toca nada", () => {
+  const { proj, adv, cycle } = plan("2026-12-28"); // 6,260 km
+  assert.equal(proj.next.reason, "time");
+  assert.equal(proj.next.km, 10000);
+  assert.equal(proj.next.dueDate, "2027-02-18");
+  assert.equal(proj.next.status, "before");
+  assert.equal(adv.headline, "Vas bien: faltan 52 días");
+  assert.equal(adv.brief, "Te toca el jue 18 feb");
+  assert.equal(adv.detail, "Te toca por tiempo: cumples 12 meses el jueves 18 de febrero. A tu ritmo llegarías con unos 7,300 km, antes de los 10,000.");
+  assert.equal(adv.suggestedDate, "2027-02-18");
+  assert.deepEqual([cycle.amount, cycle.unit, cycle.left], ["52", "días por delante", "Faltan 52 días"]);
+});
+
+test("la fecha fija no se mueve con el ritmo ni con lecturas viejas", () => {
+  for (const ritmo of [1, 8, 20, 26]) for (const leidoHasta of ["2026-12-28", "2026-11-01"]) {
+    assert.equal(plan("2026-12-28", { ritmo, leidoHasta }).proj.next.dueDate, "2027-02-18");
+  }
+});
+
+test("a ritmo alto mandan los km, con la fecha como tope", () => {
+  const { proj, cycle, view } = plan("2026-10-20", { ritmo: 40 }); // 9,760 km
+  assert.equal(proj.next.reason, "km");
+  assert.equal(proj.next.status, "open");
+  assert.equal(cycle.left, "Faltan unos 6 días");
+  assert.ok(view.safeBy <= proj.next.dueDate);
+  // Km y plazo casi juntos: el día seguro no pasa del plazo.
+  const junto = plan("2027-02-16", { ritmo: 27.4 }); // 9,946 km; 10,000 en 2 días, plazo en 2
+  assert.ok(!junto.view.safeBy || junto.view.safeBy <= "2027-02-18");
+});
+
+test("Inicio: «faltan» solo con menos de 100 días", () => {
+  assert.equal(plan("2026-11-10").cycle.near, false); // 100 días
+  assert.equal(plan("2026-11-11").cycle.near, true); // 99 días
+  assert.equal(plan("2027-02-25").cycle.near, true); // atrasado
+  assert.equal(plan("2026-06-01", { ritmo: 40 }).cycle.near, false); // por km, a 147 días
+  assert.equal(plan("2026-10-20", { ritmo: 40 }).cycle.near, true);
+});
+
+test("avisos por tiempo según lo que falta", () => {
+  assert.match(plan("2027-01-03").adv.headline, /^Vas bien/); // 46 días
+  assert.equal(plan("2027-01-04").adv.headline, "Ya puedes agendar tu cita"); // 45
+  assert.equal(plan("2027-02-11").adv.headline, "Faltan 7 días para tu servicio");
+  assert.equal(plan("2027-02-17").adv.headline, "Falta 1 día para tu servicio");
+  const hoy = plan("2027-02-18");
+  assert.equal(hoy.adv.headline, "Te toca hoy");
+  assert.equal(hoy.proj.isOverdue, false);
+  const tarde = plan("2027-02-19");
+  assert.equal(tarde.proj.isOverdue, true);
+  assert.equal(tarde.adv.tone, "danger");
+  assert.equal(tarde.adv.suggestedDate, "2027-02-19");
+  assert.match(tarde.adv.detail, /hace 1 día\.$/);
+  assert.equal(tarde.cycle.left, "1 día de atraso");
+});
+
+test("cita: muy pronto, a tiempo y tarde", () => {
+  const con = (hoy, date, x = {}) => plan(hoy, { appt: { date }, ...x }).adv;
+  // El caso real: 5 meses antes de los km y lejos de la fecha, el taller no lo hizo.
+  assert.equal(con("2026-12-28", "2026-12-28").brief, "Puede ser muy pronto: confirma con el taller");
+  assert.equal(con("2026-12-28", "2027-01-18").tone, "warn"); // 31 días antes
+  assert.equal(con("2026-12-28", "2027-01-19").tone, "ok"); // 30
+  assert.equal(con("2026-12-28", "2027-02-18").brief, "Justo en tu fecha");
+  assert.equal(con("2026-12-28", "2027-02-19").tone, "warn");
+  assert.equal(con("2026-12-28", "2027-02-19").brief, "1 día después de tu fecha límite");
+  assert.match(con("2027-02-25", "2027-02-25").detail, /ve hoy\.$/);
+  // Pronto por fecha pero ya dentro del margen de km: no es pronto.
+  assert.equal(con("2026-10-20", "2026-10-22", { ritmo: 40 }).tone, "ok");
+});
+
+test("cita después del plazo aunque manden los km: avisa por la fecha", () => {
+  const p = fake(
+    { km: 10000, fromKm: 9500, toKm: 10500, status: "open", opens: "2027-02-01", target: "2027-02-17", closes: "2027-04-10", dueDate: "2027-02-18" },
+    { currentOdometer: 9900, estimatedOdometer: 9900, kmPerDayEwma: 10, intervalMonths: 12, lastReading: { date: "2027-02-07", odometer: 9900 } },
+  );
+  const a = serviceAdvice(p, { date: "2027-02-20" }, "2027-02-07");
+  assert.equal(a.tone, "warn");
+  assert.equal(a.brief, "2 días después de tu fecha límite");
+});
+
+test("un servicio programado reinicia km y meses; otros trabajos no", () => {
+  const { proj } = plan("2027-02-20", { services: [hecho("2027-02-16", 7260)] });
+  assert.deepEqual([proj.next.dueDate, proj.next.km], ["2028-02-16", 17260]);
+  assert.equal(proj.windows[0].doneBy.date, "2027-02-16");
+  assert.equal(plan("2027-01-20", { services: [hecho("2026-12-28", 6260, "Rotación de llantas")] }).proj.next.dueDate, "2027-02-18");
+  // Anotado sin odómetro: usa la última lectura hasta ese día.
+  assert.equal(plan("2027-02-20", { services: [hecho("2027-02-16", 0)] }).proj.next.km, 17260);
+  // Los tipos de antes siguen contando.
+  assert.equal(plan("2027-02-20", { services: [hecho("2027-02-16", 7260, "Primer servicio (5,000 km)")] }).proj.next.dueDate, "2028-02-16");
+  // Dos seguidos, anotados en desorden: cuenta el último.
+  assert.equal(plan("2027-02-20", { services: [hecho("2027-02-16", 7260), hecho("2026-08-01", 3280)] }).proj.next.dueDate, "2028-02-16");
+});
+
+test("se pasó de los dos: manda el que de verdad se pasó", () => {
+  const soloFecha = plan("2027-03-05", { ritmo: 26.6 }); // 10,108 km: dentro del margen de km, fuera de plazo
+  assert.equal(soloFecha.proj.next.reason, "time");
+  assert.match(soloFecha.adv.detail, /se cumplieron el jueves 18 de febrero/);
+  const ambos = plan("2027-03-20", { ritmo: 30 }); // 11,850 km
+  assert.equal(ambos.proj.next.reason, "km");
+  assert.equal(ambos.adv.tone, "danger");
+});
+
+test("los meses se pueden cambiar", () => {
+  const { proj, adv } = plan("2026-12-28", { meses: 6 });
+  assert.equal(proj.next.dueDate, "2026-08-18");
+  assert.match(adv.detail, /^Los 6 meses se cumplieron el martes 18 de agosto, hace 132 días\.$/);
+});
+
+test("fecha en domingo: se sugiere el sábado", () => {
+  const { proj, adv } = plan("2027-02-20", { services: [hecho("2027-02-20", 7340)] }); // 20 feb 2028 es domingo
+  assert.equal(proj.next.dueDate, "2028-02-20");
+  assert.equal(adv.suggestedDate, "2028-02-19");
+});
+
+test("invariantes del plan: día a día durante 14 meses y varios ritmos", () => {
+  let n = 0;
+  for (const ritmo of [3, 12, 21, 26, 28, 35, 60]) for (let i = 30; i < 425; i += 3) for (const atras of [0, 12]) {
+    const hoy = plus(COMPRA, i);
+    const { proj, adv, cycle, view } = plan(hoy, { ritmo, leidoHasta: plus(hoy, -atras) });
+    const ctx = `ritmo ${ritmo}, ${hoy}, lectura de hace ${atras} d`; n++;
+    const w = proj.next;
+    assert.doesNotMatch([adv.headline, adv.brief, adv.detail, adv.appointmentHint, cycle.left].join(" "), /undefined|NaN|null|-\d/, ctx);
+    assert.ok(cycle.done >= 0 && cycle.done <= 1, ctx);
+    if (hoy > w.dueDate) assert.ok(proj.isOverdue && adv.tone === "danger", ctx);
+    if (w.reason === "time" && hoy <= w.dueDate) assert.ok(w.target === null || w.target >= w.dueDate, ctx);
+    if (w.reason === "km" && proj.currentOdometer <= w.toKm) {
+      assert.ok(w.target <= w.dueDate, ctx);
+      if (view.safeBy) assert.ok(view.safeBy <= w.dueDate, ctx);
+      assert.ok(adv.suggestedDate <= w.dueDate, `${ctx}: sugiere ${adv.suggestedDate}`);
+    }
+    for (let k = 1; k < proj.windows.length; k++) assert.ok(proj.windows[k].dueDate > proj.windows[k - 1].dueDate && proj.windows[k].km > proj.windows[k - 1].km, ctx);
+  }
+  assert.ok(n > 1500, String(n));
+});
+
+test("detalles del plan: atraso, singular, km cerca de 10,000", () => {
+  // Atrasado: el siguiente se cuenta desde hoy, no desde la fecha que se pasó.
+  assert.equal(plan("2027-02-25").proj.windows[1].dueDate, "2028-02-25");
+  assert.equal(plan("2027-02-17").cycle.left, "Falta 1 día");
+  // No se redondea hacia arriba: nunca «con 10,000 km, antes de los 10,000».
+  assert.match(plan("2026-12-28", { ritmo: 27.3 }).adv.detail, /unos 9,900 km, antes de los 10,000/);
+  // Lejos de la fecha pero ya dentro del margen de km: el taller sí lo hace.
+  const p = fake(
+    { km: 10000, fromKm: 9500, toKm: 10500, status: "open", reason: "time", opens: "2027-01-05", target: "2027-03-26", closes: null, dueDate: "2027-02-18" },
+    { currentOdometer: 9600, estimatedOdometer: 9600, kmPerDayEwma: 5, intervalMonths: 12, lastReading: { date: "2027-01-05", odometer: 9600 } },
+  );
+  assert.equal(serviceAdvice(p, { date: "2027-01-08" }, "2027-01-05").tone, "ok");
+});
+
+// ── Hallazgos de la verificación del 28-dic-2026 ──
+test("solo el nombre exacto reinicia el plazo", () => {
+  for (const t of ["Rotación de llantas (10,000 km)", "Servicio programado (no lo hicieron)", "Revisión general"]) {
+    assert.equal(plan("2026-12-28", { services: [hecho("2026-12-20", 6100, t)] }).proj.next.dueDate, "2027-02-18", t);
+  }
+  assert.equal(plan("2026-12-28", { services: [hecho("2026-12-20", 6100, " servicio Programado ")] }).proj.next.dueDate, "2027-12-20");
+});
+
+test("un servicio con fecha futura o anterior a la compra no mueve el plazo", () => {
+  for (const d of ["2027-02-16", "2025-12-28"]) assert.equal(plan("2026-12-28", { services: [hecho(d, 0)] }).proj.next.dueDate, "2027-02-18", d);
+  assert.equal(plan("2026-12-28", { services: [hecho("2026-12-28", 0)] }).proj.next.dueDate, "2027-12-28"); // hoy sí
+});
+
+test("la fila de km dice lo que pasó, no «a más de 3 años»", () => {
+  const r = plan("2027-03-05", { ritmo: 26.6 }); // 10,108 km, vencido por fecha
+  assert.equal(r.proj.next.reason, "time");
+  assert.equal(rowText(r.view.rows[1], true), "Ya llegaste");
+  assert.equal(rowText({ state: "probable", when: null }, true), "Quizás ya llegaste");
+  assert.equal(rowText({ state: "far", when: null }, true), "A más de 3 años");
+  assert.equal(rowText({ state: "far", when: null }, false), "Faltan lecturas");
+});
+
+test("nunca recomienda una fecha posterior al plazo", () => {
+  const a = plan("2027-01-27", { ritmo: 27.5, appt: { date: "2027-03-07" } }).adv;
+  assert.equal(a.tone, "danger");
+  assert.match(a.detail, /los 12 meses se cumplen el 18 de febrero: adelántala a más tardar a ese día\.$/);
+  assert.doesNotMatch(a.detail, /marzo/);
+});
+
+test("Inicio: siempre en días, y con lectura vieja pide anotar", () => {
+  for (const ritmo of [20, 27.4, 34, 45]) for (const hoy of ["2026-08-20", "2026-12-10"]) {
+    assert.doesNotMatch(plan(hoy, { ritmo }).cycle.left, /km/, `${ritmo} ${hoy}`);
+  }
+  const v = plan("2027-01-20", { ritmo: 34, leidoHasta: "2026-12-05" }); // 9,860 leídos, ~11,400 estimados
+  assert.equal(v.cycle.left, "Anota el odómetro");
+  assert.equal(v.adv.headline, "Quizás ya pasaste el margen");
+});
+
+test("cita antes de la fecha: verde, pero dice que se confirme", () => {
+  assert.match(plan("2026-12-28", { appt: { date: "2027-02-10" } }).adv.detail, /confirma que te lo hacen antes de esa fecha\.$/);
+  assert.doesNotMatch(plan("2026-12-28", { appt: { date: "2027-02-18" } }).adv.detail, /confirma/);
+});
+
+test("mandan los km con el plazo cerca: el aviso nombra el tope", () => {
+  assert.match(plan("2027-01-05", { ritmo: 27.5 }).adv.detail, /Tope: cumples 12 meses el jueves 18 de febrero\.$/);
+  assert.doesNotMatch(plan("2026-06-01", { ritmo: 40 }).adv.detail, /Tope/);
+});
+
+test("no compara mal los km: «con 10,400, antes de los 10,000»", () => {
+  const { adv } = plan("2027-02-18", { ritmo: 28.5, leidoHasta: "2027-01-20" });
+  assert.doesNotMatch(adv.detail, /antes de los 10,000/);
 });

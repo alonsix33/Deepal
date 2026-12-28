@@ -13,6 +13,7 @@ import {
 import {
   Button, Card, Field, IconCircle, Row, SectionTitle, Sheet, SubScreen, SwitchRow, cx,
 } from "@/components/ui/kit";
+import { SERVICE_INTERVAL_KM, SERVICE_INTERVAL_MONTHS } from "@/lib/serviceProjection";
 import { OdometerSheet } from "@/components/OdometerSheet";
 import { num, parseDecimal, shortDate, soles } from "@/lib/format";
 import { todayLocalISO } from "@/lib/utils";
@@ -266,6 +267,16 @@ export default function SettingsPage() {
             </ul>
           )}
         </Card>
+      </section>
+
+      <section className="section">
+        <SectionTitle>Servicio programado</SectionTitle>
+        <Setting
+          label="Cada cuántos meses" suffix="meses" decimals={0}
+          value={settings.serviceMonths ?? SERVICE_INTERVAL_MONTHS}
+          onCommit={(v) => saveLocal({ serviceMonths: Math.min(60, Math.max(1, Math.round(v))) })}
+          hint={`O cada ${num(SERVICE_INTERVAL_KM)} km, lo que llegue primero`}
+        />
       </section>
 
       <section className="section">

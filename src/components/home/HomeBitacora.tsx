@@ -5,6 +5,7 @@ import { Fit, TopBar } from "@/components/ui/kit";
 import { RollingNumber } from "@/components/ui/RollingNumber";
 import { kmSince, odometerSeries, spentSince } from "@/lib/insights";
 import { localDate, longDate, num, soles, toISODate } from "@/lib/format";
+import { serviceCycle } from "@/lib/serviceWhen";
 import { Latest, QuickActions, SavedSpentTiles, ServiceRow, appointmentInfo, type Car } from "./shared";
 
 function Mark({ children }: { children: React.ReactNode }) {
@@ -40,6 +41,7 @@ export function HomeBitacora({ car, onOdometer }: { car: Car; onOdometer: () => 
   }, [vehicle, charges, fuelUps, services, odometerLogs, today]);
 
   const a = appointmentInfo(car);
+  const cycle = serviceCycle(car.projection, car.today);
 
   return (
     <main className="screen safe-top" style={{ paddingBottom: "var(--nav-space)" }}>
@@ -65,7 +67,7 @@ export function HomeBitacora({ car, onOdometer }: { car: Car; onOdometer: () => 
         <p className="t-body mt-4 text-muted" style={{ fontSize: 17, textWrap: "pretty" }}>
           {projection.isOverdue
             ? "Ya te toca el servicio."
-            : `Te faltan ${num(projection.kmRemaining)} km para el servicio`}
+            : `Para el servicio: ${(cycle?.left ?? "").toLowerCase()}`}
           {!projection.isOverdue && (a ? `; la cita es en ${a.days} ${a.days === 1 ? "día" : "días"}.` : ".")}
         </p>
       </section>
